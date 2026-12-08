@@ -41,7 +41,7 @@ function defaults(o) {
 }
 // Simulation clock: days since J2000, advancing at `speed` days per real second.
 const SPEEDS = [[0, 'Paused'], [1 / 86400, 'Real time'], [1 / 24, '1 hour/s'], [1, '1 day/s'], [30, '1 month/s'], [365.25, '1 year/s'], [36525, '100 years/s']];
-const sim = { t: daysNow(), speed: 3 };
+const sim = { t: daysNow(), speed: 1 }; // real time: planets stay put while you look at them
 updateOrbits(objs, byId, sim.t);
 const layers = { solar: true, stars: true, exo: true, compact: true, nebula: true, galaxy: true, craft: true, region: true, orbits: true, labels: true };
 const app = { objs, byId, sel: null, flyTo, user, drape, undrape, layers, sim, SPEEDS, addObjects, ensureSystem, setFly, pickExtra, ctl: null };

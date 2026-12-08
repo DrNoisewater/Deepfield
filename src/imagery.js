@@ -22,10 +22,12 @@ export function probe() {
 const cache = new Map();
 export async function search(q) {
   if (cache.has(q)) return cache.get(q);
-  const r = await fetchT(`${API}/search?q=${encodeURIComponent(q)}&media_type=image&page_size=12`);
+  const r = await fetchT(`${API}/search?q=${encodeURIComponent(q)}&media_type=image&page_size=40`);
   if (!r.ok) throw new Error('NASA Image Library ' + r.status); // failures are never cached
   const j = await r.json();
-  const items = (j.collection?.items || []).filter(it => it.data?.[0]?.nasa_id).map(it => ({
+  // only sky pictures: drop photos of hardware, people, launches and diagrams
+  const NOT = /technician|engineer|clean ?room|assembl|install|integrat|mirror segment|launch|rocket|team|worker|scientist|facility|testing|test |hangar|crane|briefing|press|conference|diagram|illustration|artist|concept|chart|logo|poster|exhibit/i;
+  const items = (j.collection?.items || []).filter(it => it.data?.[0]?.nasa_id && !NOT.test((it.data[0].title || '') + ' ' + (it.data[0].description || '').slice(0, 300) + ' ' + (it.data[0].keywords || []).join(' '))).slice(0, 12).map(it => ({
     id: it.data[0].nasa_id, title: it.data[0].title || q,
     thumb: (it.links?.[0]?.href || '').replace(/^http:/, 'https:'),
   }));
