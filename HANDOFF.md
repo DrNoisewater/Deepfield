@@ -26,9 +26,9 @@ Phase 2 (one integrator, owns main.js/ui.js/index.html/styles.css): free-flight 
 ## Status
 Phase 1 done (stars 109k, exoplanets 4840 systems, catalogue 440 objects, live.js feeds).
 Real maps: Solar System Scope CC BY 4.0, 2K bundled in public/maps, full-res in maps/hd streamed from raw.githubusercontent (works once on main).
-Phase 2 running in parallel via contracts in src/bodies.js + src/sky.js:
-- Flight builder: main.js/ui.js/index.html/styles.css (flight, starfield, exoplanets on demand, search, live panel, hooks)
-- Render upgrader: bodies.js/sky.js/maps.js/live.js/shaders.js (photoreal planets, atmosphere, rings, sky panorama)
+Phase 2 done: free flight (F), search-first UI, starfield + exoplanets on demand (src/hosts.js, addObjects/removeObjects), photoreal bodies + Milky Way sky, live panel + APOD. Debug: window.deepfield.
+Open issue: bright glare around the Sun at Milky Way view (new) + square glow artifacts (pre-existing; maybe SwiftShader-only). Glare fixer (Opus) investigating.
+Next: VR phase (Quest 3).
 
 ## Dead ends
 - Wikimedia Commons thumbnails: only widths 1920/3840 work, and it rate-limits (429) bulk checks.
