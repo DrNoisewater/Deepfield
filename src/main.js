@@ -297,7 +297,10 @@ const sstep = k => k * k * k * (k * (k * 6 - 15) + 10);
 function flyTo(o) {
   if (free) setFly(false, true);
   const a = logD, b = Math.max(Math.log10(o.s), minLogOf(o)), dist = Math.hypot(o.pos[0] - F[0], o.pos[1] - F[1], o.pos[2] - F[2]);
-  const Lp = Math.log10(dist + 1e-30) + .35, h = Math.max(0, Lp - (a + b) / 2), N = 96, Pr = new Float64Array(N + 1);
+  // full zoom-out (both ends on screen) only between systems; inside the Solar System (< ~3000 AU) rise part way and sweep across
+  let Lp = Math.log10(dist + 1e-30) + .35; const top = Math.max(a, b), rise = Lp - top;
+  if (dist < .05 && rise > 0) Lp = top + Math.min(rise, 1 + .45 * rise);
+  const h = Math.max(0, Lp - (a + b) / 2), N = 96, Pr = new Float64Array(N + 1);
   const L = s => a + (b - a) * s + h * Math.sin(Math.PI * s), mx = Math.max(a, b) + h;
   for (let i = 1; i <= N; i++) { const s = (i - .5) / N; Pr[i] = Pr[i - 1] + 10 ** (L(s) - mx); } // pan progress ∝ ∫ view size
   for (let i = 1; i <= N; i++) Pr[i] /= Pr[N] || 1;
