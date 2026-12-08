@@ -126,11 +126,12 @@ const ROT = { mercury: [329.5988, 6.1385108], venus: [160.2, -1.4813688], earth:
   pluto: [302.695, 56.3625225], charon: [122.695, 56.3625225], ceres: [170.65, 952.1532], vesta: [285.39, 1617.3329428], io: [200.39, 203.4889538],
   mimas: [333.46, 381.994555], enceladus: [6.32, 262.7318996], tethys: [8.95, 190.6979085], dione: [357.6, 131.5349316], rhea: [235.16, 79.6900478],
   iapetus: [355.2, 4.5379572], phoebe: [178.58, 931.639], titan: [189.64, 22.5769768], triton: [296.53, -61.2572637] };
-const ZEQ = new THREE.Vector3(...eqToScene(0, 0, 1)).normalize(), _nq = new THREE.Vector3(), _nm = new THREE.Vector3();
+const _nq = new THREE.Vector3(), _nm = new THREE.Vector3();
 function spinTo(S, days) {
   const r = ROT[S.o.id]; if (!r || !S.tilt || !(days === days)) return false;
   const p = S.U.uAxis.value, W = (r[0] + r[1] * days) * PI / 180;
-  _nq.crossVectors(ZEQ, p).normalize(); _nm.crossVectors(p, _nq);          // node of the body's equator on the J2000 equator, and 90 deg east of it
+  const a0 = CFG[S.o.id].pole[0] * PI / 180;                                // IAU: W is measured from the node Q at RA a0 + 90 deg (defined even for Earth's pole)
+  _nq.set(...eqToScene(-Math.sin(a0), Math.cos(a0), 0)).normalize(); _nm.crossVectors(p, _nq);
   _nm.multiplyScalar(Math.sin(W)).addScaledVector(_nq, Math.cos(W));        // prime meridian direction
   const q = S.tilt.quaternion; _e0.set(-1, 0, 0).applyQuaternion(q); _e1.set(0, 0, 1).applyQuaternion(q);
   S.o.mesh.rotation.y = Math.atan2(_nm.dot(_e1), _nm.dot(_e0)) - PI;          // u = .5 (lon 0) toward the prime meridian, as in lockMoon
