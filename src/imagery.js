@@ -27,9 +27,10 @@ export async function search(q) {
   const j = await r.json();
   // only sky pictures: drop photos of hardware, people, launches and diagrams
   const NOT = /technician|engineer|clean ?room|assembl|install|integrat|mirror segment|launch|rocket|team|worker|scientist|facility|testing|test |hangar|crane|briefing|press|conference|diagram|illustration|artist|concept|chart|logo|poster|exhibit/i;
-  const SKY = /galax|nebula|star|cluster|hubble|webb|jwst|spitzer|chandra|galex|wise|herschel|telescope|planet|moon|lunar|mars|jupiter|saturn|uranus|neptune|pluto|mercury|venus|earth from|solar|sun|comet|asteroid|supernova|black hole|pulsar|quasar|cosm|universe|infrared|x-ray|ultraviolet|mosaic|orbiter|voyager|cassini|juno|messenger/i;
-  const txt = it => (it.data[0].title || '') + ' ' + (it.data[0].description || '').slice(0, 300) + ' ' + (it.data[0].keywords || []).join(' ');
-  const items = (j.collection?.items || []).filter(it => it.data?.[0]?.nasa_id && SKY.test(txt(it)) && !NOT.test((it.data[0].title || '') + ' ' + (it.data[0].description || '').slice(0, 300) + ' ' + (it.data[0].keywords || []).join(' '))).slice(0, 12).map(it => ({
+  const SKY = /\b(galax\w*|nebula\w*|stars?|stellar|clusters?|hubble|webb|jwst|spitzer|chandra|galex|wise|herschel|planck|nustar|telescope|planets?|moons?|lunar|mars|jupiter|saturn|uranus|neptune|pluto|mercury|venus|sun|solar|comets?|asteroids?|supernova\w*|black holes?|pulsars?|quasars?|cosmic|universe|infrared|x-rays?|ultraviolet|mosaic|orbiter|voyager|cassini|juno|messenger|milky way)\b/i;
+  const txt = it => (it.data[0].title || '') + ' ' + (it.data[0].keywords || []).join(' '); // descriptions are too noisy to trust
+  const IDT = /^(KSC|JSC|GRC|MSFC|AFRC|ARC|LARC|LRC|GSFC|HQ|SSC|JPL|S\d{2}|ISS\d{3})[-_ ]?\d/i;
+  const items = (j.collection?.items || []).filter(it => it.data?.[0]?.nasa_id && !IDT.test(it.data[0].title || '') && SKY.test(txt(it)) && !NOT.test((it.data[0].title || '') + ' ' + (it.data[0].description || '').slice(0, 300) + ' ' + (it.data[0].keywords || []).join(' '))).slice(0, 12).map(it => ({
     id: it.data[0].nasa_id, title: it.data[0].title || q,
     thumb: (it.links?.[0]?.href || '').replace(/^http:/, 'https:'),
   }));
@@ -37,6 +38,13 @@ export async function search(q) {
   return items;
 }
 
+// Web: images-assets.nasa.gov sends no CORS header, so files can't be read as data in a browser, only shown as plain images.
+// A screen-sized copy is enough for that (the original can be tens of MB on a phone).
+export async function viewUrl(id) {
+  const r = await fetchT(`${API}/asset/${encodeURIComponent(id)}`); if (!r.ok) throw new Error('NASA Image Library ' + r.status);
+  const u = ((await r.json()).collection?.items || []).map(i => i.href.replace(/^http:/, 'https:')).filter(h => /\.(jpe?g|png)$/i.test(h));
+  return u.find(h => /~large\./i.test(h)) || u.find(h => /~medium\./i.test(h)) || u.find(h => /~orig\./i.test(h)) || u[0] || null;
+}
 // Highest useful resolution: the original when it is a JPG/PNG that is not huge, else ~large, then smaller sizes.
 // (The asset list rarely has ~large; ~orig is usually the only full-size file.) Size is checked with a HEAD request.
 const MAX_BYTES = 30e6;

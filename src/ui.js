@@ -8,6 +8,7 @@ import * as IM from './imagery.js';
 import { J2000 } from './astro.js';
 
 const $ = s => document.querySelector(s);
+const DESKTOP = /Electron/.test(navigator.userAgent); // the desktop app may read NASA image files (no CORS on the web)
 let app;
 
 const LV = [[-9.5, 'Close-up', 'earth'], [-6.3, 'Planetary close-up', 'earth'], [-1.5, 'Solar System', 'solar'], [3.2, 'Solar Neighborhood', 'hood'], [5.8, 'Milky Way', 'milkyway'], [7.6, 'Local Group', 'localgroup'], [9.7, 'Laniakea Supercluster', 'laniakea'], [99, 'Observable Universe', 'universe']];
@@ -233,11 +234,8 @@ async function loadImages() {
   lastProbe = Date.now(); IM.probe().then(() => { if (app.sel) showImages(app.sel); }); // online probe runs in parallel with the local loads
   const [recs, man] = await Promise.all([Promise.all(app.objs.map(o => IM.idbGet(o.id))), IM.manifest()]);
   await Promise.all(app.objs.map((o, i) => { const rec = recs[i]; if (rec?.none) o.autoTried = true; else if (rec?.blob) return applyImg(o, rec.blob, rec.meta || { src: 'file' }); }));
-  await Promise.all(Object.entries(man).map(async ([id, v]) => {
-    const o = app.byId(id); if (!o || o.photoImg) return;
-    const file = typeof v === 'string' ? v : v.file, credit = typeof v === 'string' ? '' : v.credit || '';
-    try { await applyImg(o, await IM.blobOf('./images/' + file), { src: 'bundled', title: credit || file }); } catch { }
-  }));
+  // bundled photos load only when their object comes into view or is selected (all 40 at once is too much for a phone's GPU)
+  for (const [id, v] of Object.entries(man)) { const o = app.byId(id); if (o) o.bundled = { file: typeof v === 'string' ? v : v.file, title: typeof v === 'string' ? '' : v.credit || '' }; }
   if (app.sel) refreshSel(app.sel);
 }
 
@@ -255,18 +253,32 @@ async function save(o, rec, quiet) { if (!(await IM.idbPut(o.id, rec)) && !quiet
 async function useNasa(o, it, quiet) {
   const st = $('#pist'), my = o.imgTok = (o.imgTok || 0) + 1, mine = () => !quiet && app.sel === o && my === o.imgTok;
   if (mine()) st.textContent = 'Loading full resolution…';
+  const meta = { src: 'nasa', id: it.id, title: it.title };
+  if (!DESKTOP) { // web: show it on the card as a plain image (NASA's file server doesn't allow it to be used in 3D from a web page)
+    try {
+      const url = await IM.viewUrl(it.id); if (!url) throw new Error('no file');
+      const ok = await new Promise(res => { const im = new Image(); im.onload = () => { if (my !== o.imgTok) return res(null); o.photoImg = im; o.photoMeta = { ...meta, plain: true }; if (app.sel === o) refreshSel(o); res(true); }; im.onerror = () => res(false); im.src = url; });
+      if (ok && mine()) st.textContent = 'Shown on the card. The desktop app can also place NASA images in 3D.';
+      else if (ok === false && mine()) st.textContent = 'That image couldn’t be loaded. Try another one.';
+    } catch (e) { if (mine()) st.textContent = 'That image couldn’t be loaded (' + (e.message || 'offline') + '). Try another one.'; }
+    return;
+  }
   try {
     const url = await IM.largeUrl(it.id); if (!url) throw new Error('no file');
-    const blob = await IM.blobOf(url), meta = { src: 'nasa', id: it.id, title: it.title }, ok = await applyImg(o, blob, meta, my);
+    const blob = await IM.blobOf(url), ok = await applyImg(o, blob, meta, my);
     if (ok) { save(o, { blob, meta }, quiet); if (mine()) st.textContent = listMsg; }
     else if (ok === false && mine()) st.textContent = 'That image couldn’t be decoded. Try another one.';
   } catch (e) { if (mine()) st.textContent = 'That image couldn’t be loaded (' + (e.message || 'offline') + '). Try another one.'; }
 }
 
+export async function loadBundled(o) {
+  if (!o.bundled || o.bundleTried || o.photoImg) return; o.bundleTried = true;
+  try { await applyImg(o, await IM.blobOf('./images/' + o.bundled.file), { src: 'bundled', title: o.bundled.title || o.bundled.file }); } catch { o.bundleTried = false; }
+}
 // Desktop: quietly drape the top NASA result on objects as you approach them.
 let auto = 0;
 export async function autoImage(o) {
-  if (!IM.state.online || !IM.state.auto || auto > 1 || o.photoImg || o.autoTried || !DRAPEABLE[o.kind]) return;
+  if (!DESKTOP || !IM.state.online || !IM.state.auto || auto > 1 || o.photoImg || o.autoTried || !DRAPEABLE[o.kind]) return;
   o.autoTried = true; auto++;
   try { const items = await IM.search(o.q || o.name); if (items[0]) await useNasa(o, items[0], true); } catch { }
   auto--;
@@ -286,7 +298,7 @@ async function showImages(o) {
   try {
     const items = await IM.search(o.q || o.name);
     if (my !== token) return;
-    say(items.length ? `${items.length} images · tap one to ${DRAPEABLE[o.kind] ? 'place it in 3D' : 'view it'}` : 'No images found.');
+    say(items.length ? `${items.length} images · tap one to ${DRAPEABLE[o.kind] && DESKTOP ? 'place it in 3D' : 'view it'}` : 'No images found.');
     for (const it of items) {
       const b = document.createElement('button'), im = document.createElement('img');
       b.className = 'th' + (o.photoMeta?.id === it.id ? ' on' : ''); b.dataset.id = it.id; b.title = it.title; b.setAttribute('aria-label', it.title);
@@ -305,6 +317,7 @@ function refreshSel(o) { // light refresh: caption, Remove button, preview, thum
 }
 
 export function select(o, go) {
+  loadBundled(o);
   const ch = app.sel !== o, pan = $('#panel'), was = pan.classList.contains('open');
   if (!was) lastFocus = document.activeElement;
   if (app.layers[o.layer] === false) { app.layers[o.layer] = true; const cb = document.querySelector(`#layers input[data-k="${o.layer}"]`); if (cb) cb.checked = true; }
@@ -336,7 +349,7 @@ export function preview(o) {
   const R = rnd(3); for (let i = 0; i < 260; i++) { x.fillStyle = `rgba(255,255,255,${R() * .6})`; x.fillRect(R() * w, R() * h, w / 680, w / 680); }
   const src = o.photoImg || o.discCanvas || o.cv;
   if (o.photoImg) { const im = o.photoImg, s = Math.max(w / im.width, h / im.height); x.drawImage(im, (w - im.width * s) / 2, (h - im.height * s) / 2, im.width * s, im.height * s); }
-  else if ((o.tex || o.kind === 'sun') && drawGlobe(x, o, w, h, () => { if (app.sel === o && !o.photoImg) preview(o); })) { /* lit globe from the real map */ }
+  else if ((o.tex || o.kind === 'sun') && drawGlobe(x, o, w, h, () => { if (app.sel === o && !o.photoImg) preview(o); })) { /* lit globe from the real map ('wait': it is loading, redrawn when ready) */ }
   else if (!o.tex && drawCard(x, o, w, h)) { /* star disc, black hole, pulsar, nebula or galaxy card */ }
   else if (src && !o.tex) {
     const s = o.discCanvas ? h * 1.15 : h * .98; x.globalCompositeOperation = 'lighter';
