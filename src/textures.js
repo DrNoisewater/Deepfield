@@ -119,7 +119,7 @@ export function feather(im, max = 2048) {
     x.drawImage(im, 0, 0, w, h);
     x.globalCompositeOperation = 'destination-in';
     x.save(); x.translate(w / 2, h / 2); x.scale(1, h / w);
-    x.fillStyle = radial(x, 0, 0, w * .72, [[0, '#000'], [.78, '#000'], [1, 'rgba(0,0,0,0)']]);
+    x.fillStyle = radial(x, 0, 0, w * .5, [[0, '#000'], [.45, '#000'], [.75, 'rgba(0,0,0,.45)'], [1, 'rgba(0,0,0,0)']]); // fade fully out by the frame edge: no square border in 3D
     x.fillRect(-w, -w, 2 * w, 2 * w); x.restore();
   });
 }

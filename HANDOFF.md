@@ -35,6 +35,9 @@ VR phase, first pass done (Dec 8), untested on a headset: `src/xr.js`.
 - Passthrough = immersive-ar with clear alpha 0 and the sky hidden. Electron: VR button opens the Pages URL externally (setWindowOpenHandler; all https links now open in the browser).
 Quality (Dec 8): everything at max on all devices (no mobile downgrades); main.js `rs` steps render resolution down only if <30 fps. Info card globe: src/preview.js (lit sphere from real maps).
 Review round (Dec 8, helpers): fixed grey 'Z' shards (far objects now drawn on a 1e8-unit shell in main.js: depth precision near the far plane cut their sprites), planet-scale clutter (far labels, exoplanet markers, Moon orbit line), stars.bin now 8-bit RGB ('STR2'), bright stars bloom by HDR flux, composer MSAA, perf throttles, UI/layout/a11y batch (see git log). Info cards: preview.js drawCard (stars, black holes, pulsars, clusters, galaxies, nebulae).
+Round 3 (Dec 8): 40 bundled Hubble/Webb/NASA photos (public/images, scripts/fetch-images.mjs, CREDITS.md), +29 nearby galaxies, richer cosmic web, VR labels + search menu (hold Y), real-time default, sky-only NASA image results, discrete GPU in Electron.
+Not done: zoom-sharpening map tiles (helper launch refused by safety check twice; do in main session or a new session), binary-star lighting (planet shader is single-light).
+No photo found yet for: LMC, M87, Pleiades, Heart, Trifid, NGC 1365, M27, Eskimo (ESO/NOIRLab hosts blocked).
 Still weak: procedural nebula clouds (e.g. Ring Nebula card/3D) until a telescope photo loads.
 Next for VR: try on Quest 3 and tune (wrist panel angle, drag gain 2.5, stick speeds, point sizes, frame rate with 109k stars); in-VR search/menu; 3D labels.
 
