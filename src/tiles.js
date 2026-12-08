@@ -79,7 +79,8 @@ export class TileDetail {
   // u,v: surface point under the camera (body uv), app: apparent radius in px, baseW: width of the base map texture.
   // Returns { tex, rect:[u0,vb,du,dv], amt, lod } or null while inactive.
   update(u, v, app, baseW, now = performance.now()) {
-    if (!this.src || !(app > 500)) { this.amt = 0; if (this.cur && app < 350) this.reset(); return null; }
+    const thr = baseW / (2 * Math.PI); // base map pixels per radian: its texels reach ~1 screen px when app == thr
+    if (!this.src || !(app > .3 * thr)) { this.amt = 0; if (this.cur && app < .2 * thr) this.reset(); return null; }
     const zr = Math.log2(Math.PI * 2 * app / 512);
     let z = this.cur?.z ?? this.pend?.z ?? Math.ceil(zr);
     if (zr > z + .15 || zr < z - 1.3) z = Math.ceil(zr);
@@ -97,7 +98,7 @@ export class TileDetail {
     }
     if (!this.cur) return null;
     this.cur.flush(now);
-    this.amt = Math.min(1, Math.max(0, (app - 500) / 700));
+    this.amt = Math.min(1, Math.max(0, (app - .3 * thr) / (.4 * thr)));
     const c = this.cur;
     return { tex: c.tex, rect: [c.u0, c.vb, c.du, c.dv], amt: this.amt, lod: Math.max(0, Math.log2(SIZE / c.du / baseW)) };
   }

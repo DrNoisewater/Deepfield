@@ -493,7 +493,7 @@ function frame(S, dt, c2) {
   if (c2.app_ > 600) loadHD(S);
   if (S.detail && S.mat) {
     let r = null;
-    if (c2.app_ > 500 && S.tex.color) {
+    if (c2.app_ > 60 && S.tex.color) {
       _d.copy(c2.cam.position); o.mesh.worldToLocal(_d); const l = _d.length();
       if (l > 0) {
         _d.multiplyScalar(1 / l);
