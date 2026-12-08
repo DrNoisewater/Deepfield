@@ -67,7 +67,7 @@ class Win {
   tx(u) { let d = (u - this.u0) % 1; if (d < 0) d += 1; return d / this.du; }
   ty(v) { return (v - this.vb) / this.dv; }
   flush(now, force) {
-    if (!this.dirty || (!force && now - this.lastUp < 120)) return;
+    if (!this.dirty || (!force && now - this.lastUp < 400)) return; // each update re-uploads the 2048² canvas: keep it rare
     this.dirty = false; this.lastUp = now; this.tex.needsUpdate = true;
   }
   dispose() { this.dead = true; this.tex.dispose(); this.cv.width = this.cv.height = 1; }

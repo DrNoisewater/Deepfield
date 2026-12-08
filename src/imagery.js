@@ -20,13 +20,14 @@ export function probe() {
 }
 
 const cache = new Map();
+export const NOT = /technician|engineer|clean ?room|assembl|install|integrat|mirror segment|launch|rocket|team|worker|scientist|facility|testing|test |hangar|crane|briefing|press|conference|diagram|illustration|artist|concept|chart|logo|poster|exhibit|infographic|\bgraphs?\b|timeline|\bplots?\b|\bspectr(um|a)\b|comparison|years ago|animation|simulation|\brender|\bmodel\b|labell?ed|annotated/i;
+export const badTitle = t => NOT.test(t || '');
 export async function search(q) {
   if (cache.has(q)) return cache.get(q);
   const r = await fetchT(`${API}/search?q=${encodeURIComponent(q)}&media_type=image&page_size=40`);
   if (!r.ok) throw new Error('NASA Image Library ' + r.status); // failures are never cached
   const j = await r.json();
   // only sky pictures: drop photos of hardware, people, launches and diagrams
-  const NOT = /technician|engineer|clean ?room|assembl|install|integrat|mirror segment|launch|rocket|team|worker|scientist|facility|testing|test |hangar|crane|briefing|press|conference|diagram|illustration|artist|concept|chart|logo|poster|exhibit/i;
   const SKY = /\b(galax\w*|nebula\w*|stars?|stellar|clusters?|hubble|webb|jwst|spitzer|chandra|galex|wise|herschel|planck|nustar|telescope|planets?|moons?|lunar|mars|jupiter|saturn|uranus|neptune|pluto|mercury|venus|sun|solar|comets?|asteroids?|supernova\w*|black holes?|pulsars?|quasars?|cosmic|universe|infrared|x-rays?|ultraviolet|mosaic|orbiter|voyager|cassini|juno|messenger|milky way)\b/i;
   const txt = it => (it.data[0].title || '') + ' ' + (it.data[0].keywords || []).join(' '); // descriptions are too noisy to trust
   const IDT = /^(KSC|JSC|GRC|MSFC|AFRC|ARC|LARC|LRC|GSFC|HQ|SSC|JPL|S\d{2}|ISS\d{3})[-_ ]?\d/i;

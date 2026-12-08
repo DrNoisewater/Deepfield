@@ -232,7 +232,7 @@ function reprobe(force) { // re-check connectivity (window 'online', selection, 
 async function loadImages() {
   lastProbe = Date.now(); IM.probe().then(() => { if (app.sel) showImages(app.sel); }); // online probe runs in parallel with the local loads
   const [recs, man] = await Promise.all([Promise.all(app.objs.map(o => IM.idbGet(o.id))), IM.manifest()]);
-  await Promise.all(app.objs.map((o, i) => { const rec = recs[i]; if (rec?.none) o.autoTried = true; else if (rec?.blob) return applyImg(o, rec.blob, rec.meta || { src: 'file' }); }));
+  await Promise.all(app.objs.map((o, i) => { const rec = recs[i]; if (rec?.blob && (o.id === 'milkyway' || (rec.meta?.src === 'nasa' && IM.badTitle(rec.meta.title)))) { IM.idbDel(o.id); return; } if (rec?.none) o.autoTried = true; else if (rec?.blob) return applyImg(o, rec.blob, rec.meta || { src: 'file' }); }));
   // bundled photos load only when their object comes into view or is selected (all 40 at once is too much for a phone's GPU)
   for (const [id, v] of Object.entries(man)) { const o = app.byId(id); if (o) o.bundled = { file: typeof v === 'string' ? v : v.file, title: typeof v === 'string' ? '' : v.credit || '' }; }
   if (app.sel) refreshSel(app.sel);
@@ -277,9 +277,14 @@ export async function loadBundled(o) {
 // Desktop: quietly drape the top NASA result on objects as you approach them.
 let auto = 0;
 export async function autoImage(o) {
-  if (!DESKTOP || !IM.state.online || !IM.state.auto || auto > 1 || o.photoImg || o.autoTried || !DRAPEABLE[o.kind]) return;
+  if (!DESKTOP || !IM.state.online || !IM.state.auto || auto > 1 || o.photoImg || o.autoTried || !DRAPEABLE[o.kind] || o.id === 'milkyway') return;
   o.autoTried = true; auto++;
-  try { const items = await IM.search(o.q || o.name); if (items[0]) await useNasa(o, items[0], true); } catch { }
+  try { // automatic placement is stricter than the manual list: the title must name the object (avoids charts and look-alikes)
+    const items = await IM.search(o.q || o.name), words = (o.name + ' ' + (o.q || '')).toLowerCase().match(/[a-z]{3,}|\d{2,}/g) || [];
+    const STOP = /^(the|and|galaxy|nebula|cluster|dwarf|star|cloud|messier|ngc|great)$/, key = words.filter(w => !STOP.test(w));
+    const it = items.find(i => { const t = i.title.toLowerCase(); return key.length ? key.some(w => t.includes(w)) : false; });
+    if (it) await useNasa(o, it, true);
+  } catch { }
   auto--;
 }
 

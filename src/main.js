@@ -661,7 +661,7 @@ function frame(now) {
     if (o.disc && !o.photo) o.disc.material.opacity = o.id === 'milkyway' ? cl((logD - 3.4) / 1.2, 0, 1) * .85 : cl(app_ / 10, 0, 1) * .85;
     if (o.glow) {
       const K = o.kind;
-      let op = K === 'star' || K === 'sun' || K === 'pulsar' ? (app_ < 3 ? 1 : cl(1.1 - app_ / 40, .2, 1)) : K === 'bh' ? cl(1 - app_ / 20, 0, 1) : K === 'planet' || K === 'moon' || K === 'craft' || K === 'comet' ? (app_ < 4 ? 1 : 0) : cl(1 - app_ / (K === 'galaxy' ? 15 : 60), 0, 1); // a galaxy's own points/disc take over from its glow once it is a few px wide
+      let op = K === 'star' || K === 'sun' || K === 'pulsar' ? (app_ < 3 ? 1 : cl(1.1 - app_ / 40, .2, 1)) : K === 'bh' ? cl(1 - app_ / 20, 0, 1) : K === 'planet' || K === 'moon' || K === 'craft' || K === 'comet' ? (app_ < 4 ? 1 : 0) : cl(1 - app_ / (K === 'galaxy' || K === 'cluster' ? 15 : 60), 0, 1); // a galaxy's own points/disc take over from its glow once it is a few px wide
       if (K !== 'galaxy' && K !== 'deep') op *= cl((o.vmax * 3 - D) / (o.vmax * 1.5), 0, 1); // fade out (was a hard cut at 3x vmax)
       if (K === 'nebula' || K === 'cluster') op *= cl(app_ / 1.5, 0, 1); // tiny far nebulae/clusters must not pile up into a glare
       o.glow.material.opacity = op; o.fx.visible = op > .01;

@@ -395,15 +395,38 @@ const dummy = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
 const v3 = (a, b, c) => new THREE.Vector3(a, b, c);
 
 // Blob/URL -> THREE.Texture, optionally downscaled to maxW (keeps GPU memory sane for auxiliary layers).
+// Decoding and downscaling happen off the main thread (createImageBitmap), and the GPU upload goes through a queue that does at most one
+// big texture per frame, so arriving at Earth (five 8K layers) or a NASA photo no longer freezes the frame for hundreds of ms.
+const upQ = []; let upBusy = false;
+function pumpUploads() {
+  if (upBusy) return; upBusy = true;
+  // one upload per animation frame; if frames stop (hidden tab, or the XR session owns the loop) a timer drains the queue instead
+  const step = () => { clearTimeout(tm); const j = upQ.shift(); if (j) { try { j.ren?.initTexture?.(j.t); } catch { /* uploads at first use */ } j.res(); }
+    if (upQ.length) { requestAnimationFrame(step); tm = setTimeout(step, 250); } else upBusy = false; };
+  let tm = 0; requestAnimationFrame(step); tm = setTimeout(step, 250);
+}
+const uploadSlot = (ren, t) => new Promise(res => { if (!ren) return res(); upQ.push({ ren, t, res }); pumpUploads(); });
+let upRen = null; // set by upgradeBody (any body's renderer: there is one)
 async function texFrom(src, { srgb = true, aniso = 4, maxW = 8192, repeat = true } = {}) {
-  const url = typeof src === 'string' ? src : URL.createObjectURL(src), img = new Image();
-  img.decoding = 'async'; img.src = url;
-  try { await img.decode(); } finally { if (typeof src !== 'string') URL.revokeObjectURL(url); }
-  let s = img;
-  if (img.naturalWidth > maxW) { const c = document.createElement('canvas'); c.width = maxW; c.height = Math.round(maxW * img.naturalHeight / img.naturalWidth); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); s = c; }
-  const t = new THREE.Texture(s); if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  let t = null;
+  try {
+    const blob = typeof src === 'string' ? await (await fetch(src)).blob() : src;
+    let bmp = await createImageBitmap(blob, { imageOrientation: 'flipY' });
+    if (bmp.width > maxW) { const h = Math.round(maxW * bmp.height / bmp.width); bmp.close(); bmp = await createImageBitmap(blob, { imageOrientation: 'flipY', resizeWidth: maxW, resizeHeight: h, resizeQuality: 'high' }); }
+    t = new THREE.Texture(bmp); t.flipY = false;
+  } catch { // older browsers: decode with an <img>
+    const url = typeof src === 'string' ? src : URL.createObjectURL(src), img = new Image();
+    img.decoding = 'async'; img.src = url;
+    try { await img.decode(); } finally { if (typeof src !== 'string') URL.revokeObjectURL(url); }
+    let s = img;
+    if (img.naturalWidth > maxW) { const c = document.createElement('canvas'); c.width = maxW; c.height = Math.round(maxW * img.naturalHeight / img.naturalWidth); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); s = c; }
+    t = new THREE.Texture(s);
+  }
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) t.wrapS = THREE.RepeatWrapping;
-  t.anisotropy = aniso; t.needsUpdate = true; return t;
+  t.anisotropy = aniso; t.needsUpdate = true;
+  await uploadSlot(upRen, t);
+  return t;
 }
 const sizeOf = t => [t.image.naturalWidth || t.image.width, t.image.naturalHeight || t.image.height];
 
@@ -431,6 +454,7 @@ export function upgradeBody(o, ctx) {
     if (!cfg || !o.mesh || states.has(o)) return;
     const S = { o, ctx, cfg, U: sharedUniforms(cfg, o.id), tex: {}, hd: {}, drift: 0, phased: false, mats: [] };
     states.set(o, S); reg.set(o.id, o); reshape(o); // small bodies with real maps (Vesta, Phoebe) keep their real/irregular shape
+    upRen ||= ctx.renderer || null;
     S.maxTex = ctx.renderer?.capabilities?.maxTextureSize || 4096;
     S.q = qualityFor(S.maxTex, 8192);
     S.aniso = ctx.maxAniso || 4;
