@@ -18,7 +18,7 @@ function pixels(src) {
 function layer(id, name, onReady) {
   const url = MAPS[id]?.[name]?.[2048]; if (!url || !url.startsWith('./')) return null;
   let e = imgs.get(url);
-  if (!e) { e = { img: new Image(), ok: false, cbs: [] }; imgs.set(url, e); e.img.onload = () => { e.ok = true; e.cbs.splice(0).forEach(f => f()); }; e.img.onerror = () => { e.bad = true; }; e.img.src = url; }
+  if (!e) { e = { img: new Image(), ok: false, cbs: [] }; imgs.set(url, e); e.img.onload = () => { e.ok = true; e.cbs.splice(0).forEach(f => f()); }; e.img.onerror = () => { imgs.delete(url); }; /* failed: forget it, so the next draw tries again */ e.img.src = url; }
   if (e.ok) return e.img;
   if (!e.bad && onReady && !e.cbs.includes(onReady)) e.cbs.push(onReady);
   return null;
@@ -38,7 +38,7 @@ const LUT = new Float32Array(256).map((_, i) => lin(i));
 // draws the globe centred in a w x h context; returns false if there is nothing to draw
 export function drawGlobe(x, o, w, h, onReady) {
   const id = o.id, sun = o.kind === 'sun', ring = RING[id] && (id === 'saturn' ? layer(id, 'ring', onReady) : null);
-  const col = layer(id, 'color', onReady) || o.cv; if (!col) return false;
+  const col = layer(id, 'color', onReady) || (MAPS[id]?.color ? null : o.cv); if (!col) return MAPS[id]?.color ? 'wait' : false; // real map still loading: never show the rough stand-in
   const P = pixels(col), clouds = id === 'earth' && layer(id, 'clouds', onReady), night = id === 'earth' && layer(id, 'night', onReady), spec = id === 'earth' && layer(id, 'spec', onReady);
   const PC = clouds && pixels(clouds), PN = night && pixels(night), PS = spec && pixels(spec), PR = ring && pixels(ring);
   const r = Math.round(h * (ring ? .2 : .42)), cx = w / 2, cy = h / 2, tilt = .42; // ring opening: sin of the view's elevation above the ring plane

@@ -650,6 +650,10 @@ function frame(now) {
       if (K === 'nebula' || K === 'cluster') op *= cl(app_ / 1.5, 0, 1); // tiny far nebulae/clusters must not pile up into a glare
       o.glow.material.opacity = op; o.fx.visible = op > .01;
     }
+    if (o.bundled && !o.bundleTried && o.app > 4) UI.loadBundled(o);
+    if (o.photoImg && DR[o.kind] && o.photoMeta && !o.photoMeta.plain) { // keep only on-screen photo textures in GPU memory
+      if (!o.photo && o.app > 4) drape(o, o.photoImg); else if (o.photo && o.app < 1.5 && o !== app.sel) undrape(o);
+    }
     if (o.app > 50 && !o.autoTried) UI.autoImage(o);
   }
   if (free) {
