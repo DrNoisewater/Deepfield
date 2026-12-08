@@ -27,8 +27,13 @@ Phase 2 (one integrator, owns main.js/ui.js/index.html/styles.css): free-flight 
 Phase 1 done (stars 109k, exoplanets 4840 systems, catalogue 440 objects, live.js feeds).
 Real maps: Solar System Scope CC BY 4.0, 2K bundled in public/maps, full-res in maps/hd streamed from raw.githubusercontent (works once on main).
 Phase 2 done: free flight (F), search-first UI, starfield + exoplanets on demand (src/hosts.js, addObjects/removeObjects), photoreal bodies + Milky Way sky, live panel + APOD. Debug: window.deepfield.
-Open issue: bright glare around the Sun at Milky Way view (new) + square glow artifacts (pre-existing; maybe SwiftShader-only). Glare fixer (Opus) investigating.
-Next: VR phase (Quest 3).
+Sun glare at Milky Way view: no longer visible (checked Dec 8 screenshot). Square glow artifacts: unverified, maybe SwiftShader-only.
+VR phase, first pass done (Dec 8), untested on a headset: `src/xr.js`.
+- Viewer placed by offsetting the XR reference space each frame (rig^-1), so `cam.position` stays the world eye everywhere (starfield, sky, hosts, bodies use it).
+- Orbit mode: viewer 1 m from the focus at eye level (pitch ignored for comfort). Free flight: rig at the eye, snap turn, move where the head looks.
+- Render loop is now `ren.setAnimationLoop`; bloom/grade skipped in XR; H/th switch to the headset's values for point sizes and LOD.
+- Passthrough = immersive-ar with clear alpha 0 and the sky hidden. Electron: VR button opens the Pages URL externally (setWindowOpenHandler; all https links now open in the browser).
+Next for VR: try on Quest 3 and tune (wrist panel angle, drag gain 2.5, stick speeds, point sizes, frame rate with 109k stars); in-VR search/menu; 3D labels.
 
 ## Dead ends
 - Wikimedia Commons thumbnails: only widths 1920/3840 work, and it rate-limits (429) bulk checks.

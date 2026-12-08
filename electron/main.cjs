@@ -1,6 +1,6 @@
 // Desktop shell: serves the built app over a private app:// scheme (so ES modules,
 // the texture worker and fetch all work) and lets NASA imagery load into WebGL.
-const { app, BrowserWindow, protocol, net, session } = require('electron');
+const { app, BrowserWindow, protocol, net, session, shell } = require('electron');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { autoUpdater } = require('electron-updater');
@@ -16,6 +16,8 @@ function create() {
     backgroundColor: '#05040b', autoHideMenuBar: true, title: 'Deepfield',
     webPreferences: { contextIsolation: true, sandbox: true },
   });
+  // web links (NASA/ESA pages, the browser version for VR) open in the user's browser, not in a bare app window
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.loadURL('app://deepfield/index.html');
 }
 

@@ -15,6 +15,7 @@ import { makeStarfield } from './starfield.js';
 import { loadExoplanets, systemObjects, hostPoints } from './exoplanets.js';
 import { makeHosts } from './hosts.js';
 import { KM } from './util.js';
+import { makeXR } from './xr.js';
 
 const $ = s => document.querySelector(s);
 const mobile = Math.min(innerWidth, innerHeight) < 700;
@@ -332,6 +333,30 @@ function setFly(on, quiet) {
 }
 
 UI.init(app); uiReady = true;
+/* ---------- VR / passthrough (WebXR) ---------- */
+const xrS = makeXR({ ren, scene, cam, app }); let xin = null;
+app.vrSelect = o => { user(); UI.select(o, true); };
+app.onXR = on => {
+  idle = 0;
+  if (on) xrS.st.freeYaw = yaw;
+  else { cam.fov = 55; th = TH0; size(); }
+};
+// headset input -> the same knobs as mouse and keyboard
+function applyXR(dt) {
+  const x = xin = xrS.update(dt, 10 ** logD); if (!x) return;
+  if (x.any) { idle = 0; if (!free && (x.drag.lengthSq() || x.scale !== 1 || x.L.x || x.L.y || x.R.x || x.R.y)) user(); }
+  if (x.btn.RB || x.btn.LB) { if (!free) xrS.st.freeYaw = yaw; setFly(!free); }
+  if (x.btn.RA) $('#tour').click();
+  if (x.btn.LA) { user(); UI.select(byId('earth'), true); }
+  if (free) {
+    const D = 10 ** logD; FL[0] -= x.drag.x * D; FL[1] -= x.drag.y * D; FL[2] -= x.drag.z * D; // grab and pull yourself through space
+    if (x.scale !== 1) spdMul = cl(spdMul * x.scale, 1e-3, 1e6);
+    xrS.snap(x.R.x);
+  } else {
+    yaw -= x.dragX * 2.5 + (x.L.x + x.R.x) * dt * 1.2;
+    tLogD += (x.L.y + x.R.y) * dt * 1.5 - Math.log10(x.scale);
+  }
+}
 UI.initTime(() => { sim.t = daysNow(); });
 
 /* ---------- input ---------- */
@@ -404,6 +429,7 @@ function readInput(dt) {
   inp.z = K('KeyW') + K('ArrowUp') - K('KeyS') - K('ArrowDown') - joy.y + touch.z;
   inp.y = K('Space') - K('KeyC') + touch.y; inp.roll = K('KeyE') - K('KeyQ');
   boost = keys.has('ShiftLeft') || keys.has('ShiftRight') || touch.boost;
+  if (xrS.on && xin) { inp.x += xin.L.x; inp.z -= xin.L.y; inp.y -= xin.R.y; if (xin.boost) boost = true; }
   const gp = navigator.getGamepads?.()[0];
   if (gp) {
     const dz = v => Math.abs(v) < .12 ? 0 : v, ax = gp.axes;
@@ -420,7 +446,7 @@ function readInput(dt) {
 function stepFree(dt) {
   readInput(dt);
   const sp = Math.max(lastDn, 1e-16) * .75 * spdMul * (boost ? 6 : 1);
-  dirv.set(inp.x, inp.y, -inp.z); const m = dirv.length(); if (m > 1) dirv.multiplyScalar(1 / m); dirv.applyQuaternion(q);
+  dirv.set(inp.x, inp.y, -inp.z); const m = dirv.length(); if (m > 1) dirv.multiplyScalar(1 / m); dirv.applyQuaternion(xrS.on ? cam.quaternion : q); // in a headset, move where you look
   const k = Math.min(1, dt * 7);
   for (let i = 0; i < 3; i++) vel[i] += (dirv.getComponent(i) * sp - vel[i]) * k;
   let mx = vel[0] * dt, my = vel[1] * dt, mz = vel[2] * dt;
@@ -543,18 +569,23 @@ function size() {
 addEventListener('resize', size); size();
 
 /* ---------- frame ---------- */
-const v = new THREE.Vector3(), fwd = new THREE.Vector3(), th = Math.tan(55 * P / 360), _v = new THREE.Vector3(), _down = new THREE.Vector3(0, -1, 0);
+const TH0 = Math.tan(55 * P / 360); let th = TH0;
+const v = new THREE.Vector3(), fwd = new THREE.Vector3(), _v = new THREE.Vector3(), _down = new THREE.Vector3(0, -1, 0);
 const ctx2 = { cam, light, D: 1, app_: 0 };
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now; idle += dt; uTime.value = now / 1000;
   sim.t += SPEEDS[sim.speed][0] * dt; updateOrbits(objs, byId, sim.t);
+  if (xrS.on) { applyXR(dt); H = xrS.st.H; th = xrS.st.th; }
   if (free) {
     stepFree(dt); tLogD = cl(Math.log10(Math.max(lastDn, 1e-17) * 3), -16.5, 11.3); logD += (tLogD - logD) * Math.min(1, dt * 5);
   } else if (fly) stepFly(dt);
   else { if (focus) { A = focus; FL[0] = FL[1] = FL[2] = 0; } tLogD = cl(tLogD, minLog(), 11.3); logD += (tLogD - logD) * Math.min(1, dt * 7); }
-  if (idle > 6 && !fly && !free) yaw += dt * .025;
+  if (idle > 6 && !fly && !free && !xrS.on) yaw += dt * .025;
   const D = 10 ** logD;
-  if (free) { cam.position.set(0, 0, 0); cam.quaternion.copy(q); cam.updateMatrixWorld(); }
+  if (xrS.on) { // the headset owns the camera pose; place the viewer: orbiting 1 m from the focus at eye level, or at the eye when flying
+    if (free) xrS.place(0, 0, 0, xrS.st.freeYaw); else xrS.place(Math.sin(yaw), 0, Math.cos(yaw), yaw);
+    cam.updateMatrixWorld();
+  } else if (free) { cam.position.set(0, 0, 0); cam.quaternion.copy(q); cam.updateMatrixWorld(); }
   else { cam.position.set(Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(); }
   cam.getWorldDirection(fwd);
   // exact offsets from each object's parent (local orbit), then the reference point for this frame
@@ -627,6 +658,7 @@ function frame(now) {
   }
   skyG.position.copy(cam.position); const sop = cl(1 - (logD - 3) / 1.4, 0, 1) * (sf ? .3 : 1); skyM.uniforms.uOpacity.value = sop * .85; skyG.visible = sop > 0 && !sky && layers.stars !== false;
   if (sky) sky.update(logD, cam);
+  if (xrS.ar) { skyG.visible = false; if (sky) sky.mesh.visible = false; } // passthrough: the room is the backdrop
   if (sf) { sf.points.visible = layers.stars !== false; sf.update(F, D, cam, H, th); }
   if (hosts) { hosts.points.visible = layers.exo !== false; hosts.update(F, D, cam, logD); }
   { // belts and heliosphere
@@ -643,14 +675,13 @@ function frame(now) {
   }
   if (heavy.length) { heavy.sort((a, b) => (b.app || 0) - (a.app || 0)); buildHeavy(heavy.shift()); }
   for (const o of objs) if (!o.hd && (o.tex || o.neb) && o.app > (o.tex ? 5 : 14)) { o.hd = 1; upgrade(o); break; }
-  if (labelsOn) UI.updateLabels(D, cam, fwd, W, H, v); else UI.hideLabels();
+  if (labelsOn && !xrS.on) UI.updateLabels(D, cam, fwd, W, H, v); else UI.hideLabels();
   UI.updateHud(logD, D, th, cam.aspect, zDrag);
   UI.updateTime(sim);
   if (grade) grade.uniforms.uTime.value = now / 1000;
-  if (comp) comp.render(); else ren.render(scene, cam);
-  requestAnimationFrame(frame);
+  if (comp && !xrS.on) comp.render(); else ren.render(scene, cam); // no bloom/grade in a headset
 }
 $('#load').classList.add('gone');
-requestAnimationFrame(frame);
+ren.setAnimationLoop(frame);
 setTimeout(addPost, 300);
 setTimeout(loadLayers, 50);
