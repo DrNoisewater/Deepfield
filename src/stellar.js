@@ -34,6 +34,81 @@ const STARS = [
   ['vycma', 'VY Canis Majoris', 7.381, -25.767, 3900, 1420, 3490, 'Red hypergiant', 'One of the largest known stars, shedding huge clouds of gas.'],
   ['etacar', 'Eta Carinae', 10.751, -59.684, 7500, 240, 20000, 'Luminous blue variable', 'A violently unstable star system that erupted in the 1840s, inside the Carina Nebula.', { q: 'Eta Carinae Hubble' }],
   ['uyscuti', 'UY Scuti', 18.461, -12.461, 9500, 909, 3365, 'Red supergiant', 'Among the largest stars known; size estimates range widely.'],
+  // brightest naked-eye stars
+  ['achernar', 'Achernar', 1.629, -57.237, 139, 7.3, 15000, 'B6Vep star', 'Spins so fast that its equator bulges to about 1.5 times its polar width, the flattest star known.'],
+  ['hadar', 'Hadar', 14.064, -60.373, 390, 8.9, 25000, 'B1III giant', 'Beta Centauri, a hot blue giant that points, with Alpha Centauri, toward the Southern Cross.'],
+  ['acrux', 'Acrux', 12.443, -63.099, 321, 7.8, 28000, 'B0.5IV multiple star', 'The brightest star of the Southern Cross, really a system of at least three hot stars.'],
+  ['mimosa', 'Mimosa', 12.795, -59.689, 280, 8.4, 27000, 'B0.5III giant', 'Beta Crucis, a pulsating blue giant in the Southern Cross.'],
+  ['gacrux', 'Gacrux', 12.519, -57.113, 88, 84, 3626, 'M3.5III red giant', 'The red giant at the top of the Southern Cross.'],
+  ['pollux', 'Pollux', 7.755, 28.026, 34, 8.8, 4666, 'K0III orange giant', 'The nearest giant star to the Sun, with a confirmed giant planet.'],
+  ['castor', 'Castor', 7.577, 31.888, 51, 2.4, 10300, 'A1V multiple star', 'A system of six stars, three tight pairs, in Gemini.'],
+  ['shaula', 'Shaula', 17.560, -37.104, 570, 7.5, 25000, 'B2IV triple star', 'The stinger of Scorpius, a close multiple of hot blue stars.'],
+  ['bellatrix', 'Bellatrix', 5.419, 6.350, 250, 5.75, 21800, 'B2III giant', 'The Amazon Star, a hot blue giant at Orion’s shoulder.'],
+  ['elnath', 'Elnath', 5.438, 28.608, 131, 4.2, 13600, 'B7III giant', 'The northern horn of Taurus.'],
+  ['miaplacidus', 'Miaplacidus', 9.220, -69.717, 113, 6.8, 9000, 'A1III giant', 'The second-brightest star in Carina.'],
+  ['alnilam', 'Alnilam', 5.604, -1.202, 2000, 32, 27500, 'B0Ia supergiant', 'The middle star of Orion’s Belt, about 375,000 times as luminous as the Sun.'],
+  ['alnitak', 'Alnitak', 5.679, -1.943, 1260, 20, 29500, 'O9.5Ib supergiant', 'The eastern star of Orion’s Belt, near the Flame and Horsehead nebulae.'],
+  ['mintaka', 'Mintaka', 5.533, -0.299, 1200, 16.5, 29500, 'O9.5II giant', 'The western star of Orion’s Belt, an eclipsing multiple system.'],
+  ['saiph', 'Saiph', 5.796, -9.670, 650, 22, 26500, 'B0.5Ia supergiant', 'Orion’s southwestern foot, a hot blue supergiant.'],
+  ['alnair', 'Alnair', 22.137, -46.961, 101, 3.4, 13000, 'B6V star', 'The brightest star in Grus, spinning fast enough to flatten it.'],
+  ['alioth', 'Alioth', 12.900, 55.960, 83, 4.1, 9500, 'A1p star', 'The brightest star of the Big Dipper, with an unusual magnetic field.'],
+  ['dubhe', 'Dubhe', 11.062, 61.751, 123, 30, 4660, 'K0III orange giant', 'One of the Big Dipper’s two pointer stars to Polaris.'],
+  ['mirfak', 'Mirfak', 3.405, 49.861, 510, 68, 6350, 'F5Ib supergiant', 'The brightest star of Perseus, at the heart of the Alpha Persei cluster.'],
+  ['wezen', 'Wezen', 7.140, -26.393, 1600, 215, 6200, 'F8Ia supergiant', 'A yellow-white supergiant in Canis Major, far more luminous than it looks.'],
+  ['sargas', 'Sargas', 17.622, -42.998, 270, 26, 7300, 'F0II bright giant', 'Theta Scorpii, in the tail of the scorpion.'],
+  ['kausaus', 'Kaus Australis', 18.403, -34.385, 143, 6.8, 9960, 'B9.5III giant', 'The brightest star in Sagittarius, at the base of the Teapot.'],
+  ['avior', 'Avior', 8.375, -59.509, 600, 200, 4200, 'K3III + B2V binary', 'Epsilon Carinae, an orange giant with a hot blue companion.'],
+  ['alkaid', 'Alkaid', 13.792, 49.313, 104, 3.4, 15500, 'B3V star', 'The end of the Big Dipper’s handle, a young blue star.'],
+  ['menkalinan', 'Menkalinan', 5.992, 44.947, 82, 2.4, 9230, 'A2IV eclipsing binary', 'Beta Aurigae, two nearly identical stars eclipsing every four days.'],
+  ['atria', 'Atria', 16.811, -69.028, 415, 130, 4150, 'K2IIb-IIIa giant', 'The brightest star in Triangulum Australe.'],
+  ['alhena', 'Alhena', 6.629, 16.399, 105, 3.3, 9260, 'A1.5IV star', 'The foot of Pollux’s twin in Gemini.'],
+  ['peacock', 'Peacock', 20.427, -56.735, 180, 4.4, 17700, 'B2IV star', 'Alpha Pavonis, the brightest star in Pavo.'],
+  ['alsephina', 'Alsephina', 8.745, -54.709, 80, 2.2, 9000, 'A1V triple star', 'Delta Velorum, one of the brightest eclipsing systems in the sky.'],
+  ['mirzam', 'Mirzam', 6.378, -17.956, 500, 13.6, 24700, 'B1II-III giant', 'Beta Canis Majoris, a pulsating blue giant that heralds Sirius.'],
+  ['alphard', 'Alphard', 9.460, -8.659, 177, 50, 4120, 'K3II-III giant', 'The “solitary one” of Hydra, a lone orange giant.'],
+  ['hamal', 'Hamal', 2.119, 23.463, 66, 14.9, 4480, 'K2III giant', 'The brightest star in Aries, with a planet.'],
+  ['algieba', 'Algieba', 10.333, 19.842, 130, 31.9, 4470, 'K1III binary giant', 'Gamma Leonis, a pair of golden giants forming the Lion’s mane.'],
+  ['diphda', 'Diphda', 0.726, -17.987, 96, 17, 4800, 'K0III giant', 'Beta Ceti, the brightest star in Cetus.'],
+  ['nunki', 'Nunki', 18.921, -26.297, 228, 4.5, 20900, 'B2.5V star', 'A hot blue star in the Teapot of Sagittarius.'],
+  ['sadr', 'Sadr', 20.371, 40.257, 1800, 150, 6000, 'F8Ib supergiant', 'Gamma Cygni, at the centre of the Northern Cross, inside a glowing nebula.'],
+  ['schedar', 'Schedar', 0.675, 56.537, 228, 42, 4530, 'K0IIIa giant', 'The brightest star of Cassiopeia’s W.'],
+  ['eltanin', 'Eltanin', 17.943, 51.489, 154, 48, 3930, 'K5III giant', 'Gamma Draconis, the head of Draco; its aberration let Bradley measure the speed of light.'],
+  ['alderamin', 'Alderamin', 21.310, 62.586, 49, 2.3, 7700, 'A8V star', 'Alpha Cephei, a fast-spinning star that will become a future pole star.'],
+  ['denebola', 'Denebola', 11.818, 14.572, 36, 1.7, 8500, 'A3V star', 'The tail of Leo, with a dusty debris disk.'],
+  ['mizar', 'Mizar', 13.399, 54.925, 83, 2.4, 9000, 'A2V quadruple star', 'The first double star found with a telescope, in the Big Dipper handle; each part is itself double.'],
+  ['alpheratz', 'Alpheratz', 0.140, 29.091, 97, 2.7, 13800, 'B8IV star', 'The corner of the Great Square of Pegasus that also begins Andromeda; a mercury-manganese star.'],
+  ['markab', 'Markab', 23.079, 15.205, 133, 4.7, 10000, 'B9III giant', 'Alpha Pegasi, the lower right corner of the Great Square.'],
+  ['rasalhague', 'Rasalhague', 17.582, 12.560, 49, 2.6, 8000, 'A5III star', 'Alpha Ophiuchi, the head of the Serpent Bearer.'],
+  ['algol', 'Algol', 3.136, 40.956, 90, 2.9, 12500, 'B8V eclipsing binary', 'The Demon Star, dimming every 2.87 days when its fainter companion eclipses it.'],
+  ['mira', 'Mira', 2.322, -2.977, 300, 400, 3000, 'M7III variable giant', 'The first variable star found, swelling and fading every 332 days over a factor of 1,500 in brightness.'],
+  ['naos', 'Naos', 8.060, -40.003, 1080, 14, 40000, 'O4I supergiant', 'Zeta Puppis, one of the hottest naked-eye stars, ejecting gas at 2,500 km/s.'],
+  ['mucep', 'Mu Cephei', 21.725, 58.780, 2800, 1260, 3750, 'M2Ia red supergiant', 'Herschel’s Garnet Star, among the reddest stars visible without a telescope.'],
+  ['pistol', 'Pistol Star', 17.771, -28.850, 26000, 306, 11800, 'Luminous blue variable', 'One of the most luminous stars known, near the Galactic Centre and hidden behind dust.'],
+  ['r136a1', 'R136a1', 5.645, -69.101, 160000, 35, 46000, 'WN5h Wolf-Rayet star', 'The most massive star known, roughly 200 Suns, in the Tarantula Nebula of the Large Magellanic Cloud.'],
+  ['winnecke4', 'Winnecke 4 (M40)', 12.370, 58.083, 510, 1.2, 6000, 'Double star', 'Messier 40 is not a nebula but a pair of stars that Messier mistook for one.'],
+  // nearest star systems
+  ['luyten7268', 'Luyten 726-8 A', 1.65, -17.95, 8.73, .14, 2670, 'M5.5V flare star', 'UV Ceti’s partner, a famous flare star that can brighten by a factor of 75 in minutes.'],
+  ['luhman16', 'Luhman 16A', 10.822, -53.32, 6.5, .1, 1350, 'L7.5 brown dwarf', 'The nearest known brown dwarfs, a pair found in 2013, with weather mapped by telescopes.'],
+  ['wise0855', 'WISE 0855−0714', 8.920, -7.24, 7.4, .09, 250, 'Y4 brown dwarf', 'The coldest known brown dwarf, about as cold as an ice-skating rink, observed by Webb.'],
+  ['lalande21185', 'Lalande 21185', 11.055, 35.97, 8.31, .39, 3600, 'M2V red dwarf', 'The brightest red dwarf in the northern sky; it hosts at least two planets.'],
+  ['ross154', 'Ross 154', 18.83, -23.84, 9.7, .24, 3340, 'M3.5Ve flare star', 'A faint red dwarf in Sagittarius that flares irregularly.'],
+  ['ross248', 'Ross 248', 23.705, 44.18, 10.3, .17, 3200, 'M5.5V red dwarf', 'It will be the nearest star to the Sun in about 36,000 years.'],
+  ['epsindi', 'Epsilon Indi A', 22.060, -56.786, 11.87, .73, 4630, 'K5V star', 'An orange star with a giant planet, imaged by Webb in 2024, and two brown dwarf companions.'],
+  ['groom34', 'Groombridge 34 A', 0.306, 44.02, 11.6, .38, 3600, 'M1.5V red dwarf', 'A red-dwarf pair in Andromeda; one has a super-Earth.'],
+  ['dxcnc', 'DX Cancri', 8.497, 26.78, 11.7, .11, 2840, 'M6.5V red dwarf', 'A tiny, faint flaring red dwarf, one of the 20 nearest stars.'],
+  ['61cyg', '61 Cygni A', 21.115, 38.75, 11.4, .67, 4400, 'K5V star', 'The first star whose distance was measured, by Bessel in 1838.'],
+  ['yzceti', 'YZ Ceti', 1.209, -16.99, 12.1, .17, 3050, 'M4.5V red dwarf', 'Hosts three small planets whose magnetic interaction may produce radio emission.'],
+  ['gj273', 'Luyten’s Star', 7.457, 5.2, 12.35, .29, 3150, 'M3.5V red dwarf', 'A quiet red dwarf with two super-Earths, one in the habitable zone.'],
+  ['teegarden', 'Teegarden’s Star', 2.884, 16.88, 12.5, .12, 2900, 'M7V red dwarf', 'A tiny red dwarf found in 2003 with two Earth-mass planets.'],
+  ['gj1061', 'Gliese 1061', 3.600, -44.51, 12.0, .16, 2950, 'M5.5V red dwarf', 'A cool red dwarf with three planets, two near the habitable zone.'],
+  ['kapteyn', 'Kapteyn’s Star', 5.194, -45.02, 12.83, .29, 3550, 'M1V halo star', 'An ancient red dwarf from the Milky Way’s halo, thought to be the remnant of a swallowed dwarf galaxy.'],
+  ['axmic', 'AX Microscopii', 21.28, -38.87, 12.9, .46, 3800, 'M0V red dwarf', 'Lacaille 8760, among the brightest red dwarfs in the sky.'],
+  ['kruger60', 'Kruger 60 A', 22.467, 57.7, 13.1, .35, 3200, 'M3V red dwarf', 'A red-dwarf binary in Cepheus.'],
+  ['ross614', 'Ross 614 A', 6.61, -2.8, 13.4, .22, 3100, 'M4.5V red dwarf', 'A faint red dwarf with a companion that nearly eclipses it every 16.6 years.'],
+  ['wolf1061', 'Wolf 1061', 16.505, -12.66, 14.0, .31, 3300, 'M3V red dwarf', 'Hosts three planets, one in the habitable zone.'],
+  ['vanmaanen', 'Van Maanen’s Star', 0.819, 5.39, 14.1, .0136, 6220, 'DZ white dwarf', 'The nearest solitary white dwarf, its atmosphere polluted by shredded planetary debris.'],
+  ['gj876', 'Gliese 876', 22.888, -14.26, 15.2, .37, 3250, 'M4V red dwarf', 'The first red dwarf found with planets, now known to have four.'],
+  ['40eri', '40 Eridani A', 4.254, -7.65, 16.3, .81, 5100, 'K1V star', 'The home star of Mr. Spock’s Vulcan in fiction, with a white dwarf and red dwarf companion.'],
   // exoplanet hosts
   ['trappist', 'TRAPPIST-1', 23.107, -5.041, 40.7, .119, 2566, 'M8V ultracool dwarf', 'Seven rocky, Earth-sized planets, three in the habitable zone. A key JWST target.', { q: 'TRAPPIST-1' }],
   ['55cnc', '55 Cancri', 8.877, 28.33, 41, .94, 5200, 'K0IV-V star', 'Hosts five planets, including a lava world with a 17-hour year.'],
@@ -49,6 +124,9 @@ const STARS = [
 const COMPANIONS = [
   ['siriusb', 'Sirius B', 'sirius', 20, 50.1 * 365.25, .0084, 25000, 'White dwarf', 'An Earth-sized stellar remnant with about the Sun’s mass; a teaspoon would weigh tonnes.'],
   ['alphacenb', 'Alpha Centauri B', 'alphacen', 23.4, 79.9 * 365.25, .86, 5260, 'K1V star', 'The smaller, orange partner of Alpha Centauri A.'],
+  ['procyonb', 'Procyon B', 'procyon', 15, 40.8 * 365.25, .0123, 7740, 'DQZ white dwarf', 'A faint white dwarf about 60% of the Sun’s mass, the dim partner of Procyon A.'],
+  ['40erib', '40 Eridani B', '40eri', 418, 7900 * 365.25, .0136, 16500, 'DA white dwarf', 'The first white dwarf ever identified (1783), with a red-dwarf partner.'],
+  ['luhman16b', 'Luhman 16B', 'luhman16', 3.5, 27 * 365.25, .1, 1250, 'T0.5 brown dwarf', 'The cooler partner of Luhman 16A, orbiting only a few AU from it.'],
 ];
 // Exoplanets: [id, name, host, a AU, period days, radius (Earth = 1), style, text]
 const EXO = [
@@ -122,6 +200,17 @@ export function makeStellar() {
   bh('gaiabh1', 'Gaia BH1', radec(17.478, -.581, 1560), 9.6, 1.0, 'Dormant stellar black hole', 'The nearest known black hole, found by Gaia from the wobble of a Sun-like star.', { vmax: 6e3 });
   bh('gaiabh3', 'Gaia BH3', radec(19.655, 14.93, 1926), 33, 1.2, 'Dormant stellar black hole', 'The most massive stellar black hole known in our galaxy (2024).', { vmax: 6e3 });
   bh('v404', 'V404 Cygni', radec(20.402, 33.867, 7800), 9, 1.3, 'Stellar black hole', 'Flares violently when it gulps gas from its companion; erupted in 2015.', { vmax: 2e4 });
+  bh('a0620', 'A0620-00 (V616 Mon)', radec(6.379, -.346, 3500), 6.6, 1.2, 'Stellar black hole', 'One of the nearest known stellar black holes, a 6.6-solar-mass object discovered in X-rays in 1975.', { vmax: 2e4 });
+  bh('grs1915', 'GRS 1915+105', radec(19.253, 10.946, 28000), 12, 1.4, 'Stellar black hole (microquasar)', 'Spins near the maximum rate and launches jets that appear to move faster than light.', { vmax: 2e4 });
+  bh('xtej1118', 'XTE J1118+480', radec(11.303, 48.037, 5900), 7.5, 1.1, 'Stellar black hole', 'A black hole in the galactic halo, flung high above the disk, discovered in 2000.', { vmax: 2e4 });
+  bh('m31bh', 'Andromeda’s black hole (M31*)', gal(121.2, -21.6, 2.537e6), 1.4e8, .9, 'Supermassive black hole', 'The central black hole of the Andromeda Galaxy, about 30 times heavier than Sagittarius A*.', { vmax: 5e3, s: rsLy(1.4e8) * 70 });
+  bh('cenabh', 'Centaurus A black hole', radec(13.425, -43.019, 1.3e7), 5.5e7, 1.0, 'Supermassive black hole', 'Drives the giant radio jets of Centaurus A, the nearest active galaxy.', { vmax: 5e3, s: rsLy(5.5e7) * 70 });
+  bh('m104bh', 'Sombrero black hole', radec(12.666, -11.623, 3.1e7), 1e9, 1.2, 'Supermassive black hole', 'A billion-solar-mass black hole in the heart of the Sombrero Galaxy.', { vmax: 5e3, s: rsLy(1e9) * 70 });
+  bh('ngc4889bh', 'NGC 4889 black hole', radec(13.002, 27.977, 3.08e8), 2.1e10, .8, 'Ultramassive black hole (estimate)', 'At the centre of the Coma Cluster’s biggest galaxy; its mass estimates range from 21 to 37 billion Suns.', { vmax: 1e13, s: rsLy(2.1e10) * 70 });
+  bh('holmberg15a', 'Holmberg 15A black hole', radec(.697, -9.303, 7e8), 4e10, .9, 'Ultramassive black hole (estimate)', 'Measured in 2019 at about 40 billion solar masses, among the largest directly weighed.', { vmax: 1e13, s: rsLy(4e10) * 70 });
+  bh('oj287', 'OJ 287', radec(8.914, 20.109, 4.1e9), 1.8e10, 1.0, 'Binary supermassive black holes (disputed)', 'A blazar thought to hold a giant black hole orbited by a smaller one that crashes through its disk every 12 years; masses are debated.', { vmax: 1e13, s: rsLy(1.8e10) * 70 });
+  bh('s50014', 'S5 0014+81', radec(.286, 81.585, 2.2e10), 4e10, 1.2, 'Ultramassive black hole (estimate)', 'A blazar at redshift 3.4 powered by an estimated 40-billion-solar-mass black hole.', { vmax: 1e13, s: rsLy(4e10) * 70 });
+  bh('phoenixa', 'Phoenix A black hole', radec(23.745, -42.72, 6.9e9), 1e11, 1.0, 'Ultramassive black hole (estimate)', 'The central galaxy of the Phoenix Cluster hides one of the largest black holes proposed, around 100 billion Suns; the value is a rough estimate.', { vmax: 1e13, s: rsLy(1e11) * 70 });
   for (const [id, name, prim, a, Pd, rs, T, type] of [
     ['cygx1star', 'HDE 226868', 'cygx1', .2, 5.6, 20, 31000, 'Blue supergiant companion'],
     ['gaiabh1star', 'Gaia BH1 companion', 'gaiabh1', 1.4, 185.6, 1, 5850, 'Sun-like companion'],
@@ -136,5 +225,15 @@ export function makeStellar() {
   psr('velapsr', 'Vela Pulsar', radec(8.5585, -45.176, 959), .0893, 'Pulsar (neutron star)', 'Spins 11 times a second inside the Vela supernova remnant.', 6e3);
   psr('psr1919', 'PSR B1919+21', radec(19.3606, 21.883, 2283), 1.337, 'Pulsar (neutron star)', 'The first pulsar discovered, by Jocelyn Bell Burnell in 1967.', 6e3);
   psr('sgr1806', 'SGR 1806-20', radec(18.1356, -20.411, 42000), 7.6, 'Magnetar', 'A neutron star with a magnetic field a quadrillion times Earth’s; its 2004 flare was felt across the galaxy.', 9e4);
+  psr('j0437', 'PSR J0437-4715', radec(4.621, -47.253, 510), .005757, 'Millisecond pulsar', 'The nearest and brightest millisecond pulsar, so stable it rivals atomic clocks.', 6e3);
+  psr('geminga', 'Geminga', radec(6.565, 17.77, 800), .2371, 'Pulsar (gamma-ray)', 'A radio-quiet neutron star that shines only in gamma rays, the remnant of a supernova some 300,000 years ago.', 6e3);
+  psr('j0737a', 'PSR J0737-3039A', radec(7.631, -30.66, 2400), .0227, 'Double pulsar (A)', 'Half of the only known pair of pulsars orbiting each other, every 2.4 hours; a precise test of general relativity.', 6e3);
+  psr('j0737b', 'PSR J0737-3039B', radec(7.631, -30.66, 2400), 2.7734, 'Double pulsar (B)', 'The slower, fainter partner of PSR J0737-3039A.', 6e3);
+  psr('b1913', 'PSR B1913+16', radec(19.259, 16.11, 21000), .059, 'Binary pulsar', 'The Hulse–Taylor pulsar: its orbit shrinks exactly as gravitational waves predict, work awarded the 1993 Nobel Prize.', 6e3);
+  psr('b1257', 'PSR B1257+12', radec(13.001, 12.68, 2300), .006219, 'Millisecond pulsar', 'Hosts the first exoplanets ever confirmed (1992), three worlds circling a neutron star.', 6e3);
+  psr('j1748ad', 'PSR J1748-2446ad', radec(17.801, -24.78, 18000), .001396, 'Millisecond pulsar', 'The fastest-spinning pulsar known, 716 turns per second, in the globular cluster Terzan 5.', 6e3);
+  psr('j0952', 'PSR J0952-0607', radec(9.869, -6.13, 18600), .00141, 'Millisecond pulsar', 'A “black widow” pulsar devouring its tiny companion; it is the heaviest known neutron star, near 2.3 Suns.', 6e3);
+  psr('swiftj1818', 'Swift J1818.0-1607', radec(18.3, -16.12, 21000), 1.3636, 'Magnetar', 'The youngest magnetar known, only about 240 years old; its distance is uncertain.', 9e4);
+  psr('sgr1935', 'SGR 1935+2154', radec(19.582, 21.9, 30000), 3.245, 'Magnetar', 'The first magnetar seen to emit a fast radio burst, in 2020.', 9e4);
   return out;
 }

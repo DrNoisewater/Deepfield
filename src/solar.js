@@ -1,9 +1,11 @@
 // The Solar System: planets on real Keplerian orbits (J2000 elements), major moons, dwarf planets,
 // Halley's Comet and the main spacecraft. Positions update every frame from the simulation clock.
 import { AU, KM, rnd, gs } from './util.js';
-import { EX, EY, eclToScene, radec, kepler } from './astro.js';
+import { EX, EY, eclToScene, radec, kepler, plane } from './astro.js';
 
 const yr = d => d / 365.25;
+// Elements from the date of a perihelion passage (decimal year): w = longitude of perihelion, L is back-propagated to J2000.
+const elP = (a, e, i, w, O, tp) => ({ a, e, i, w, O, L: (((w + 360 * (2000 - tp) / Math.pow(a, 1.5)) % 360) + 360) % 360 });
 const per = d => d < 2 ? (d * 24).toFixed(1) + ' hours' : d < 600 ? d.toFixed(1) + ' days' : yr(d).toFixed(yr(d) < 10 ? 1 : 0) + ' years';
 
 // [id, name, a, e, i, L, w, O, radius km, texture, search, text, telescope tags]
@@ -24,6 +26,16 @@ const MINOR = [
   ['haumea', 'Haumea', 43.13, .195, 28.2, 192, 1.2, 122.2, 816, [22, 'rock', [236, 236, 240], [190, 190, 200]], 'Haumea dwarf planet', 'Spins every 4 hours, stretching it into an egg shape. It has a ring.', ['Hubble', 'Keck'], 'Dwarf planet'],
   ['makemake', 'Makemake', 45.43, .161, 29.0, 153, 13.4, 79.4, 715, [23, 'rock', [214, 164, 134], [160, 110, 90]], 'Makemake', 'A reddish world of frozen methane in the Kuiper Belt.', ['Hubble', 'JWST'], 'Dwarf planet'],
   ['eris', 'Eris', 67.86, .4361, 44.04, 21.9, 186.9, 35.95, 1163, [24, 'rock', [240, 240, 242], [200, 200, 206]], 'Eris dwarf planet', 'Almost exactly Pluto’s size but more massive; its discovery led to Pluto’s reclassification.', ['Hubble', 'Keck'], 'Dwarf planet'],
+  ['vesta', 'Vesta', 2.3615, .0887, 7.14, 268, 253.7, 103.8, 263, [51, 'rock', [190, 184, 172], [110, 104, 96]], 'Vesta Dawn', 'The second most massive asteroid, with a giant impact basin at its south pole. Dawn orbited it in 2011-12.', ['Dawn'], 'Asteroid (protoplanet)'],
+  ['pallas', 'Pallas', 2.7721, .2313, 34.93, 140, 123.3, 172.9, 256, [52, 'rock', [150, 148, 146], [90, 88, 86]], 'Pallas asteroid', 'The third-largest asteroid, on an orbit tilted 35 degrees to the planets.', ['Hubble'], 'Asteroid'],
+  ['hygiea', 'Hygiea', 3.1417, .1146, 3.83, 190, 235.5, 283.2, 217, [53, 'rock', [120, 112, 104], [72, 66, 60]], 'Hygiea SPHERE', 'The fourth-largest asteroid and nearly round, perhaps a dwarf planet in the making.', ['VLT SPHERE'], 'Asteroid'],
+  ['gonggong', 'Gonggong', 67.5, .50, 30.6, 313, 183.5, 336.9, 615, [54, 'rock', [190, 110, 90], [120, 60, 50]], 'Gonggong dwarf planet', 'A red dwarf planet on a long orbit out to 100 AU, with a small moon, Xiangliu.', ['Hubble'], 'Dwarf planet (candidate)'],
+  ['quaoar', 'Quaoar', 43.69, .0406, 7.99, 266, 336.3, 188.8, 555, [55, 'rock', [186, 120, 96], [110, 66, 52]], 'Quaoar Kuiper Belt', 'A Kuiper Belt world with a ring far outside where theory says rings should survive.', ['Hubble', 'JWST'], 'Dwarf planet (candidate)'],
+  ['sedna', 'Sedna', 506, .8496, 11.93, 93.4, 95.8, 144.5, 500, [56, 'rock', [200, 90, 70], [120, 44, 36]], 'Sedna planetoid', 'One of the reddest objects in the Solar System. Its 11,400-year orbit never brings it nearer than 76 AU.', ['Hubble'], 'Detached object'],
+  ['orcus', 'Orcus', 39.17, .227, 20.6, 129, 341.9, 268.8, 458, [57, 'rock', [176, 170, 168], [100, 96, 96]], 'Orcus Vanth', 'Sometimes called the anti-Pluto: its orbit mirrors Pluto’s, and it too has a large moon.', ['Hubble'], 'Dwarf planet (candidate)'],
+  ['arrokoth', 'Arrokoth', 44.2, .04, 2.45, 264, 334.5, 159.0, 9, [58, 'rock', [196, 120, 90], [120, 66, 50]], 'Arrokoth New Horizons', 'A contact-binary snowman of two lobes that gently merged 4.5 billion years ago. Visited by New Horizons in 2019.', ['New Horizons'], 'Kuiper Belt object'],
+  ['bennu', 'Bennu', 1.1264, .2037, 6.03, 190, 68.3, 2.06, .245, [59, 'rock', [96, 92, 88], [48, 46, 44]], 'Bennu OSIRIS-REx', 'A rubble-pile asteroid from which OSIRIS-REx returned a sample to Earth in 2023.', ['OSIRIS-REx'], 'Near-Earth asteroid'],
+  ['apophis', 'Apophis', .9223, .1912, 3.34, 208.5, 330.3, 203.9, .17, [60, 'rock', [150, 140, 128], [90, 84, 76]], 'Apophis asteroid', 'Will pass within 32,000 km of Earth on 13 April 2029, closer than geostationary satellites, and be visible to the naked eye.', ['OSIRIS-APEX'], 'Near-Earth asteroid'],
 ];
 // [id, name, parent, a km, period days (negative = retrograde), radius km, texture, text, extra]
 const MOONS = [
@@ -43,6 +55,24 @@ const MOONS = [
   ['oberon', 'Oberon', 'uranus', 583520, 13.46, 761, [43, 'rock', [170, 160, 150], [100, 90, 85]], 'The outermost major moon of Uranus.'],
   ['triton', 'Triton', 'neptune', 354759, -5.877, 1353, [44, 'rock', [236, 212, 202], [170, 140, 140]], 'Orbits backwards, so it is probably a captured Kuiper Belt object. It has nitrogen geysers.'],
   ['charon', 'Charon', 'pluto', 19591, 6.387, 606, [45, 'rock', [170, 165, 160], [100, 95, 90]], 'Half Pluto’s size; the two are tidally locked face to face.'],
+  ['amalthea', 'Amalthea', 'jupiter', 181366, .498, 83, [61, 'rock', [190, 90, 70], [110, 50, 40]], 'A tiny, reddish, potato-shaped moon that skims just above Jupiter’s clouds.'],
+  ['himalia', 'Himalia', 'jupiter', 11461000, 250.56, 70, [62, 'rock', [120, 116, 112], [70, 66, 62]], 'Jupiter’s largest irregular moon, probably a captured asteroid.'],
+  ['mimas', 'Mimas', 'saturn', 185540, .942, 198, [63, 'rock', [200, 200, 200], [140, 140, 140]], 'Its giant Herschel crater, a third of its width, gives it the look of the Death Star.'],
+  ['tethys', 'Tethys', 'saturn', 294670, 1.888, 531, [64, 'rock', [226, 226, 228], [160, 160, 164]], 'A nearly pure water-ice moon with a vast canyon, Ithaca Chasma.'],
+  ['dione', 'Dione', 'saturn', 377420, 2.737, 561, [65, 'rock', [214, 214, 214], [150, 150, 150]], 'A heavily cratered ice moon with bright wispy cliffs on its trailing side.'],
+  ['hyperion', 'Hyperion', 'saturn', 1481100, 21.28, 135, [66, 'rock', [190, 170, 150], [110, 96, 84]], 'A sponge-like, tumbling moon with chaotic rotation.'],
+  ['phoebe', 'Phoebe', 'saturn', 12947780, -550.5, 106, [67, 'rock', [110, 108, 106], [60, 58, 56]], 'A dark, retrograde captured object, likely from the outer Solar System.'],
+  ['ariel', 'Ariel', 'uranus', 190900, 2.520, 579, [68, 'rock', [200, 198, 196], [130, 128, 126]], 'The brightest Uranian moon, scored by canyons and smooth plains.'],
+  ['umbriel', 'Umbriel', 'uranus', 266000, 4.144, 585, [69, 'rock', [120, 118, 116], [70, 68, 66]], 'The darkest of the large moons of Uranus, with a mysterious bright ring on Wunda crater.'],
+  ['proteus', 'Proteus', 'neptune', 117647, 1.122, 210, [70, 'rock', [130, 128, 126], [76, 74, 72]], 'Neptune’s second-largest moon, about as big as a body can be without pulling itself round.'],
+  ['nereid', 'Nereid', 'neptune', 5513400, 360.1, 170, [71, 'rock', [170, 170, 172], [110, 110, 112]], 'Has one of the most eccentric orbits of any moon, swinging between 1.4 and 9.6 million km from Neptune.'],
+  ['nix', 'Nix', 'pluto', 48694, 24.85, 25, [72, 'rock', [190, 186, 180], [120, 116, 110]], 'A small, irregular moon of Pluto that tumbles chaotically.'],
+  ['hydra', 'Hydra', 'pluto', 64738, 38.2, 22, [73, 'rock', [210, 208, 204], [130, 128, 124]], 'The outermost known moon of Pluto, coated in water ice.'],
+  ['dysnomia', 'Dysnomia', 'eris', 37273, 15.786, 315, [74, 'rock', [150, 146, 142], [90, 86, 82]], 'The only known moon of Eris; its orbit gave the mass of Eris.'],
+  ['hiiaka', 'Hi’iaka', 'haumea', 49880, 49.12, 160, [75, 'rock', [236, 238, 242], [190, 192, 200]], 'The larger of Haumea’s two moons, coated in nearly pure water ice.'],
+  ['namaka', 'Namaka', 'haumea', 25657, 18.28, 85, [76, 'rock', [228, 230, 236], [180, 184, 192]], 'The smaller, inner moon of Haumea.'],
+  ['vanth', 'Vanth', 'orcus', 9030, 9.54, 221, [77, 'rock', [150, 146, 144], [86, 84, 82]], 'Orcus’s moon, about a quarter the size of its parent.'],
+  ['weywot', 'Weywot', 'quaoar', 13289, 12.4, 40, [78, 'rock', [150, 130, 120], [90, 76, 70]], 'A small moon of Quaoar.'],
 ];
 
 export function makeSolar() {
@@ -66,10 +96,22 @@ export function makeSolar() {
       facts: [['Orbital period', per(Math.abs(Pd)) + (Pd < 0 ? ' (retrograde)' : '')], ['Diameter', `${(rkm * 2).toLocaleString('en-US')} km`]],
     }));
   }
+  // Comets: [id, name, a AU, e, i, longitude of perihelion, node, perihelion year, radius km, texture seed, type, text, facts]
+  const rockT = (n, a = 90, b = 50) => [n, 'rock', [a, a - 6, a - 12], [b, b - 4, b - 8]];
   out.push(L('halley', 'Halley’s Comet', 'comet', [0, 0, 0], 5.5 * KM, {
     type: 'Periodic comet', q: 'Halley comet 1986', orb: { type: 'kep', el: { a: 17.83, e: .967, i: 162.26, L: 236.2, w: 169.75, O: 58.42 } }, vmax: .002,
     txt: 'Returns every 75–76 years, last in 1986 and next in 2061. It orbits the Sun backwards relative to the planets.',
     facts: [['Orbital period', '≈ 76 years'], ['Nucleus', '15 × 8 km'], ['Next perihelion', '2061']], tex: [46, 'rock', [90, 84, 78], [50, 46, 42]],
+  }));
+  for (const [id, name, a, e, i, w, O, tp, rkm, seed, type, txt, nuc, next] of [
+    ['halebopp', 'Comet Hale–Bopp', 186, .9951, 89.43, 53.06, 282.47, 1997.25, 30, 79, 'Long-period comet', 'The Great Comet of 1997, visible to the naked eye for a record 18 months. It will return in about 2,500 years.', '≈ 60 km', '≈ 4500'],
+    ['67p', '67P/Churyumov–Gerasimenko', 3.462, .6405, 7.04, 62.92, 50.14, 2021.84, 2, 80, 'Periodic comet', 'Rosetta orbited it for two years and Philae landed on its two-lobed nucleus in 2014.', '4.1 × 3.3 km', '2028'],
+    ['encke', 'Comet Encke', 2.215, .8471, 11.78, 161.1, 334.57, 2023.81, 2.4, 81, 'Periodic comet', 'Has the shortest period of any bright comet, 3.3 years, and is the parent of the Taurid meteors.', '≈ 4.8 km', '2027'],
+    ['tempel1', 'Comet Tempel 1', 3.123, .5099, 10.47, 248.0, 68.7, 2022.1, 3, 82, 'Periodic comet', 'NASA’s Deep Impact fired a probe into it in 2005, and Stardust revisited the crater in 2011.', '≈ 6 km', '2027'],
+    ['swifttuttle', 'Comet Swift–Tuttle', 26.09, .9632, 113.45, 292.4, 139.38, 1992.95, 13, 83, 'Periodic comet', 'The source of the Perseid meteor shower; its 133-year orbit next returns in 2126.', '≈ 26 km', '2126'],
+  ]) out.push(L(id, name, 'comet', [0, 0, 0], rkm * KM, {
+    type, q: name, orb: { type: 'kep', el: elP(a, e, i, w, O, tp) }, vmax: .002, txt, tex: rockT(seed),
+    facts: [['Orbital period', per(365.25 * Math.pow(a, 1.5))], ['Nucleus', nuc], ['Next perihelion', next]],
   }));
   // Spacecraft (positions approximate, drifting outward at their real speeds).
   const craft = (id, name, raH, dec, dAU, vAU, txt, facts, model) => L(id, name, 'craft', radec(raH, dec, 1), 10 * 1.057e-16, {
@@ -79,12 +121,24 @@ export function makeSolar() {
     craft('voyager1', 'Voyager 1', 17.2, 12.1, 171, 3.6, 'Launched 1977, it crossed into interstellar space in 2012 and is the most distant human-made object.', [['Launched', '1977'], ['Speed', '≈ 17 km/s']], 'voyager'),
     craft('voyager2', 'Voyager 2', 20.1, -58.0, 143, 3.3, 'The only spacecraft to visit Uranus and Neptune; in interstellar space since 2018.', [['Launched', '1977'], ['Speed', '≈ 15 km/s']], 'voyager'),
     craft('newhorizons', 'New Horizons', 19.4, -20.6, 63, 2.9, 'Flew past Pluto in 2015 and Arrokoth in 2019, now crossing the Kuiper Belt.', [['Launched', '2006'], ['Speed', '≈ 14 km/s']], 'nh'),
+    craft('pioneer10', 'Pioneer 10', 5.2, 26.6, 142, 2.5, 'First spacecraft to cross the asteroid belt and fly past Jupiter (1973). Contact was lost in 2003; it coasts toward Aldebaran.', [['Launched', '1972'], ['Speed', '≈ 12 km/s']], 'nh'),
+    craft('pioneer11', 'Pioneer 11', 18.9, -8.5, 118, 2.3, 'First to visit Saturn (1979). Silent since 1995, it is heading out toward the constellation Scutum.', [['Launched', '1973'], ['Speed', '≈ 11 km/s']], 'nh'),
     L('jwst', 'James Webb Space Telescope', 'craft', [0, 0, 0], 10 * 1.057e-16, {
       layer: 'craft', type: 'Space telescope at L2', q: 'James Webb Space Telescope', model: 'jwst', orb: { type: 'l2', parent: 'earth' }, vmax: 3e-6, vmin: 1e-16,
       txt: 'Orbits the Sun–Earth L2 point, 1.5 million km from Earth, behind a tennis-court-sized sunshield. Source of most images in this map.',
       facts: [['Mirror', '6.5 m, 18 gold segments'], ['Launched', 'Dec 2021']], sc: ['NIRCam', 'MIRI'],
     }),
   );
+  // Craft in motion near a planet or on a heliocentric arc (orbits approximate).
+  const near = (id, name, o) => out.push(L(id, name, 'craft', [0, 0, 0], 10 * 1.057e-16, Object.assign({ layer: 'craft', type: 'Spacecraft', q: name, model: 'nh', vmin: 1e-16 }, o)));
+  const ring = (parent, akm, Pd, seed) => ({ type: 'circ', parent, a: akm * KM, P: Pd, phase: seed, ...plane(seed + 3, .9) });
+  near('iss', 'International Space Station', { type: 'Space station in low Earth orbit', orb: ring('earth', 6790, .0645, 1.3), vmax: 6790 * KM * 600, txt: 'Crewed continuously since 2000, it circles Earth every 93 minutes at about 400 km altitude.', facts: [['Orbit', '≈ 93 minutes'], ['Altitude', '≈ 410 km']] });
+  near('hubble', 'Hubble Space Telescope', { type: 'Space telescope in low Earth orbit', orb: ring('earth', 6890, .0662, 2.9), vmax: 6890 * KM * 600, txt: 'Launched in 1990 and still observing, it orbits 515 km above Earth. Many of the images in this map are its work.', facts: [['Orbit', '≈ 95 minutes'], ['Launched', '1990']], sc: ['ACS', 'WFC3'] });
+  near('juno', 'Juno', { type: 'Jupiter orbiter', orb: ring('jupiter', 2.97e6, 33, 4.1), vmax: 2.97e6 * KM * 400, txt: 'Has studied Jupiter’s interior, magnetic field and auroras from a looping polar orbit since 2016.', facts: [['Arrived', '2016'], ['Orbit', '≈ 33 days']] });
+  near('parker', 'Parker Solar Probe', { type: 'Solar probe', orb: { type: 'kep', el: elP(.3873, .8815, 3.4, 135, 100, 2024.98) }, vmax: .0005, txt: 'The fastest human-made object. Since December 2024 it has passed just 6.1 million km above the Sun’s surface every 88 days, inside the corona.', facts: [['Launched', '2018'], ['Top speed', '≈ 190 km/s']] });
+  near('europaclipper', 'Europa Clipper', { type: 'Jupiter-bound probe', orb: { type: 'kep', el: elP(2.9, .655, 3, 71, 0, 2026.92) }, vmax: .001, txt: 'Launched in October 2024 to study Europa’s ice shell and ocean. After a gravity assist at Earth in December 2026 it arrives at Jupiter in 2030.', facts: [['Launched', '2024'], ['Arrives', '2030']] });
+  near('lucy', 'Lucy', { type: 'Asteroid explorer', orb: { type: 'kep', el: elP(3.15, .683, 1, 81, 0, 2024.95) }, vmax: .001, txt: 'On a looping path to the Trojan asteroids that share Jupiter’s orbit, visiting more asteroids than any mission before it.', facts: [['Launched', '2021'], ['First Trojan', '2027']] });
+  near('psyche', 'Psyche', { type: 'Asteroid orbiter', orb: { type: 'kep', el: elP(2.4, .42, 3, 100, 0, 2026.4) }, vmax: .001, txt: 'Heading to the metal-rich asteroid 16 Psyche, after a Mars gravity assist in May 2026; arrival is planned for 2029.', facts: [['Launched', '2023'], ['Arrives', '2029']] });
   return out;
 }
 
