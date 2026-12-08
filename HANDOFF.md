@@ -7,6 +7,8 @@ User's framing: "Google Earth, but for space". So: search-first, smooth fly-to a
 
 Graphics goal: photorealistic. Real surface maps + normal/bump maps, physically based atmosphere scattering (Rayleigh/Mie) with sunsets on the limb, Earth night lights / ocean glint / cloud shadows, ring shadows and eclipse shadows, limb-darkened Sun with real SDO detail, HDR + filmic tonemapping, star glare, real Milky Way sky panorama (Gaia/ESO) as backdrop near the Sun.
 
+VR (next phase, after Phase 2): fully immersive WebXR mode via Three.js. Google-Earth-VR-style controls: grab-and-drag the universe, two-hand pinch to scale (planet surface to cosmic web), thumbstick fly with comfort vignette, laser-pointer select, wrist/hand menu with search, hand tracking. Runs in the browser build (Quest Browser; Chrome/Edge on PC with a headset). Electron's WebXR support is unreliable, so the desktop app would open the browser version for VR. Bloom post-processing must be off in XR.
+
 ## Plan
 Phase 1 (parallel, separate files):
 - Star mapper: HYG v4.1 (~120k stars) -> `public/data/stars.bin`, `src/starfield.js`
