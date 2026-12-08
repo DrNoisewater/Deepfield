@@ -5,6 +5,8 @@ Turn Deepfield into a universe sandbox: free flight, zoom anywhere, highest-qual
 
 User's framing: "Google Earth, but for space". So: search-first, smooth fly-to anywhere, imagery that sharpens as you zoom in (tiled detail where sources allow, e.g. GIBS tiles for Earth), layer toggles, info cards.
 
+Graphics goal: photorealistic. Real surface maps + normal/bump maps, physically based atmosphere scattering (Rayleigh/Mie) with sunsets on the limb, Earth night lights / ocean glint / cloud shadows, ring shadows and eclipse shadows, limb-darkened Sun with real SDO detail, HDR + filmic tonemapping, star glare, real Milky Way sky panorama (Gaia/ESO) as backdrop near the Sun.
+
 ## Plan
 Phase 1 (parallel, separate files):
 - Star mapper: HYG v4.1 (~120k stars) -> `public/data/stars.bin`, `src/starfield.js`
