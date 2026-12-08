@@ -3,6 +3,8 @@
 ## Goal (Dec 2026)
 Turn Deepfield into a universe sandbox: free flight, zoom anywhere, highest-quality and live images, every planet/star/black hole available.
 
+User's framing: "Google Earth, but for space". So: search-first, smooth fly-to anywhere, imagery that sharpens as you zoom in (tiled detail where sources allow, e.g. GIBS tiles for Earth), layer toggles, info cards.
+
 ## Plan
 Phase 1 (parallel, separate files):
 - Star mapper: HYG v4.1 (~120k stars) -> `public/data/stars.bin`, `src/starfield.js`
