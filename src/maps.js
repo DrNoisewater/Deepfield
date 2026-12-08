@@ -58,6 +58,10 @@ export const MAPS = {
   tethys: { color: L8('tethys'), ...TREK('NASA / JPL-Caltech / SSI / USGS (Cassini global mosaic 293 m, via NASA Icy Moons Trek)', 'https://trek.nasa.gov/icy-moons/') },
   mimas: { color: L8('mimas'), ...TREK('NASA / JPL-Caltech / SSI / DLR (Cassini ISS global basemap MI_170630, via NASA Icy Moons Trek)', 'https://trek.nasa.gov/icy-moons/') },
   iapetus: { color: L4('iapetus'), ...TREK('NASA / JPL-Caltech / SSI / USGS (Cassini-Voyager global mosaic 783 m, via NASA Icy Moons Trek)', 'https://trek.nasa.gov/icy-moons/') },
+  charon: { color: L4('charon'), credit: 'NASA / Johns Hopkins APL / Southwest Research Institute (New Horizons global map PIA19866, 2015 version; unseen south filled neutral grey)', license: 'Public domain (NASA)', page: 'https://photojournal.jpl.nasa.gov/catalog/PIA19866' },
+  triton: { color: L4('triton'), credit: 'NASA / JPL / USGS / Paul Schenk, LPI (Voyager 2 global colour map PIA18668; unseen north filled neutral; longitude origin unverified)', license: 'Public domain (NASA)', page: 'https://photojournal.jpl.nasa.gov/catalog/PIA18668' },
+  io: { color: L4('io'), credit: 'NASA / JPL / University of Arizona (Galileo SSI global colour mosaic PIA00585, recentred to 0 deg longitude; polar caps beyond about 57 deg filled)', license: 'Public domain (NASA)', page: 'https://photojournal.jpl.nasa.gov/catalog/PIA00585' },
+  phoebe: { color: L2('phoebe'), credit: 'NASA / JPL / SSI (Cassini ISS map of Phoebe, PIA07775, cropped; unseen areas filled)', license: 'Public domain (NASA)', page: 'https://photojournal.jpl.nasa.gov/catalog/PIA07775' },
   europa: { color: { 2048: WE }, credit: 'USGS / NASA PDS (Voyager and Galileo SSI global mosaic)', license: 'Public domain (USGS/NASA)',
     page: 'https://commons.wikimedia.org/wiki/File:Europa_Voyager_GalileoSSI_global_mosaic.jpg' },
 };
