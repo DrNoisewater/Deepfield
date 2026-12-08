@@ -6,10 +6,10 @@ const ATMO = { earth: [90, 166, 255], venus: [255, 217, 160], mars: [255, 154, 1
 const RING = { saturn: [1.15, 2.41], uranus: [1.6, 2.0] };
 const imgs = new Map(), pix = new WeakMap();
 
-// pixels of an image/canvas, downscaled to at most 1024 wide, cached
+// pixels of an image/canvas, downscaled to at most 2048 wide, cached
 function pixels(src) {
   let p = pix.get(src); if (p) return p;
-  const w = Math.min(1024, src.width), h = Math.max(1, Math.round(w * src.height / src.width)), c = document.createElement('canvas');
+  const w = Math.min(2048, src.width), h = Math.max(1, Math.round(w * src.height / src.width)), c = document.createElement('canvas');
   c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0, w, h);
   p = { w, h, d: x.getImageData(0, 0, w, h).data }; pix.set(src, p); return p;
 }

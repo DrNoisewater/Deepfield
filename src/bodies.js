@@ -238,7 +238,7 @@ void main(){
 }`.replace('void main(){', 'float lum3(vec3 c){ return dot(c, vec3(.3,.59,.11)); }\nvoid main(){');
 
 /* ---------- helpers ---------- */
-let _sph = null; const sphere = () => _sph || (_sph = new THREE.SphereGeometry(1, 96, 48));
+let _sph = null; const sphere = () => _sph || (_sph = new THREE.SphereGeometry(1, 256, 128));
 const dummy = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); dummy.needsUpdate = true;
 const v3 = (a, b, c) => new THREE.Vector3(a, b, c);
 
@@ -277,8 +277,8 @@ export function upgradeBody(o, ctx) {
     const S = { o, ctx, cfg, U: sharedUniforms(cfg, o.id), tex: {}, hd: {}, drift: 0, phased: false, mats: [] };
     states.set(o, S); reg.set(o.id, o);
     S.maxTex = ctx.renderer?.capabilities?.maxTextureSize || 4096;
-    S.q = ctx.mobile ? 2048 : qualityFor(S.maxTex, 8192);
-    S.aniso = Math.min(ctx.maxAniso || 4, 8);
+    S.q = qualityFor(S.maxTex, 8192);
+    S.aniso = ctx.maxAniso || 4;
     // spin axis: put the mesh in a tilt group so the spin about its own Y no longer precesses around the world Y
     if (cfg.pole && !cfg.sun) {
       const tg = new THREE.Group(); tg.quaternion.setFromUnitVectors(v3(0, 1, 0), S.U.uAxis.value); o.g.add(tg); tg.add(o.mesh); o.mesh.rotation.set(0, o.mesh.rotation.y, 0); S.tilt = tg;

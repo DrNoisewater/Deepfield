@@ -78,7 +78,7 @@ export const SUN_BANDS = {
   '1600': 'AIA 1600 Å (transition region)', 'HMII': 'HMI intensitygram (visible light, sunspots)', 'HMIB': 'HMI magnetogram',
   '211193171': 'AIA 211-193-171 composite',
 };
-export function sunNow(band = '0304', size = 2048) {
+export function sunNow(band = '0304', size = 4096) {
   return cached(`sun:${band}:${size}`, 15 * 60e3, async () => {
     const remote = `https://sdo.gsfc.nasa.gov/assets/img/latest/latest_${size}_${band}.jpg`;
     const blob = await getBlob(remote);

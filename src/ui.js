@@ -3,6 +3,7 @@ import { fmt, rnd, KM } from './util.js';
 import * as LIVE from './live.js';
 import { glowC } from './textures.js';
 import { drawGlobe } from './preview.js';
+import { MAPS } from './maps.js';
 import * as IM from './imagery.js';
 import { J2000 } from './astro.js';
 
@@ -157,7 +158,7 @@ function setupLive(o) {
     const sel = document.createElement('select'); sel.setAttribute('aria-label', 'Solar wavelength band');
     for (const [k, n] of Object.entries(LIVE.SUN_BANDS)) { const op = document.createElement('option'); op.value = k; op.textContent = n; sel.append(op); }
     sel.value = '0304'; bar.append(sel);
-    const go = () => loadLive(() => LIVE.sunNow(sel.value, 1024), o, false, () => ({ url: `https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_${sel.value}.jpg`, date: 'latest', title: 'Sun now, ' + LIVE.SUN_BANDS[sel.value], credit: 'NASA / SDO and the AIA, EVE and HMI science teams (public domain)', page: 'https://sdo.gsfc.nasa.gov/' }));
+    const go = () => loadLive(() => LIVE.sunNow(sel.value, 4096), o, false, () => ({ url: `https://sdo.gsfc.nasa.gov/assets/img/latest/latest_4096_${sel.value}.jpg`, date: 'latest', title: 'Sun now, ' + LIVE.SUN_BANDS[sel.value], credit: 'NASA / SDO and the AIA, EVE and HMI science teams (public domain)', page: 'https://sdo.gsfc.nasa.gov/' }));
     sel.onchange = go; mk('Show', go);
   }
 }
@@ -248,7 +249,7 @@ export function select(o, go) {
   $('#plink').href = 'https://images.nasa.gov/search?q=' + qn; $('#plink2').href = 'https://esawebb.org/images/?search=' + qn; $('#plink3').href = 'https://esahubble.org/images/?search=' + qn;
   $('#prm').hidden = !o.photoImg;
   const m = o.photoMeta;
-  $('#pcap').textContent = !o.photoImg ? 'Procedural preview.' : m?.src === 'nasa' ? `${m.title} · NASA Image Library` : m?.src === 'bundled' ? m.title : 'Your attached image.';
+  $('#pcap').textContent = !o.photoImg ? (MAPS[o.id]?.color ? 'Real surface map: ' + MAPS[o.id].credit + '.' : 'Procedural preview.') : m?.src === 'nasa' ? `${m.title} · NASA Image Library` : m?.src === 'bundled' ? m.title : 'Your attached image.';
   preview(o); showImages(o); setupLive(o);
   $('#panel').classList.add('open');
   app.objs.forEach(x => x.el.classList.toggle('on', x === o));
@@ -259,7 +260,7 @@ function close() { app.sel = null; $('#panel').classList.remove('open'); app.obj
 export function preview(o) {
   const c = $('#pv'), x = c.getContext('2d'), w = c.width, h = c.height;
   x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1; x.fillStyle = '#03020a'; x.fillRect(0, 0, w, h);
-  const R = rnd(3); for (let i = 0; i < 260; i++) { x.fillStyle = `rgba(255,255,255,${R() * .6})`; x.fillRect(R() * w, R() * h, 1.4, 1.4); }
+  const R = rnd(3); for (let i = 0; i < 260; i++) { x.fillStyle = `rgba(255,255,255,${R() * .6})`; x.fillRect(R() * w, R() * h, w / 680, w / 680); }
   const src = o.photoImg || o.discCanvas || o.cv;
   if (o.photoImg) { const im = o.photoImg, s = Math.max(w / im.width, h / im.height); x.drawImage(im, (w - im.width * s) / 2, (h - im.height * s) / 2, im.width * s, im.height * s); }
   else if ((o.tex || o.kind === 'sun') && drawGlobe(x, o, w, h, () => { if (app.sel === o && !o.photoImg) preview(o); })) { /* lit globe from the real map */ }
@@ -268,7 +269,7 @@ export function preview(o) {
     if (o.discCanvas) { x.save(); x.translate(w / 2, h / 2); x.scale(1, Math.max(.25, Math.cos(o.inc || 0))); x.drawImage(src, -s / 2, -s / 2, s, s); x.restore(); }
     else x.drawImage(src, w / 2 - s / 2, h / 2 - s / 2, s, s);
   } else {
-    x.globalCompositeOperation = 'lighter'; x.drawImage(glowC, w / 2 - 150, h / 2 - 150, 300, 300);
+    x.globalCompositeOperation = 'lighter'; x.drawImage(glowC, w / 2 - h * .28, h / 2 - h * .28, h * .56, h * .56);
     x.globalCompositeOperation = 'source-atop'; x.fillStyle = o.col || '#9fd8ff'; x.globalAlpha = .55; x.fillRect(0, 0, w, h); x.globalAlpha = 1;
   }
 }
