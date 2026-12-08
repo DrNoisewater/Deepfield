@@ -47,7 +47,7 @@ export function makeHosts({ THREE, dpr = 1 }, systems) {
     const p = cam.position, u = mat.uniforms;
     for (let k = 0; k < 3; k++) { const [h, l] = split(F[k] + p.getComponent(k) * D); u.uEH.value.setComponent(k, h); u.uEL.value.setComponent(k, l); }
     u.uD.value = D; u.uCam.value.copy(p);
-    u.uOpacity.value = Math.min(1, Math.max(0, (4.9 - logD) / .9)) * .9; // hosts lie within a few thousand ly: gone before they shrink to one blob
+    u.uOpacity.value = Math.min(1, Math.max(0, (4.9 - logD) / .9)) * Math.min(1, Math.max(0, logD + 2)) * .9; // hosts lie within a few thousand ly: gone before they shrink to one blob, and hidden at planet scales (clutter)
   }
   return { points, update, count: n, hide(i, off = true) { on[i] = off ? 0 : 1; onA.needsUpdate = true; } };
 }

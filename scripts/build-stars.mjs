@@ -1,8 +1,8 @@
 // Builds public/data/stars.bin and stars-named.json from the HYG v4.1 catalogue.
 // Usage: node scripts/build-stars.mjs [path/to/hygdata_v41.csv]   (downloads it when no path is given)
-// stars.bin (little-endian): header 16 bytes = 'STR1', uint32 count, uint32 0, uint32 0;
+// stars.bin (little-endian): header 16 bytes = 'STR2', uint32 count, uint32 0, uint32 0;
 //   then count * 4 float32 [x, y, z (ly, galactic scene frame), absolute magnitude];
-//   then count * uint16 colour (RGB565 of the black-body colour from B-V).
+//   then count * 4 bytes colour (8-bit R,G,B + 255 pad; black-body colour from B-V). Header magic 'STR2'.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -35,9 +35,9 @@ for (let i = 1; i < lines.length; i++) {
 }
 
 const n = rows.length;
-const buf = new ArrayBuffer(16 + n * 16 + n * 2), dv = new DataView(buf);
-dv.setUint32(0, 0x31525453, true); dv.setUint32(4, n, true); // 'STR1'
-const f32 = new Float32Array(buf, 16, n * 4), c16 = new Uint16Array(buf, 16 + n * 16, n);
+const buf = new ArrayBuffer(16 + n * 16 + n * 4), dv = new DataView(buf);
+dv.setUint32(0, 0x32525453, true); dv.setUint32(4, n, true); // 'STR1'
+const f32 = new Float32Array(buf, 16, n * 4), c8 = new Uint8Array(buf, 16 + n * 16, n * 4);
 const named = [];
 const tempOf = ci => 4600 * (1 / (.92 * ci + 1.7) + 1 / (.92 * ci + .62));
 rows.forEach(({ f, dpc }, i) => {
@@ -46,7 +46,7 @@ rows.forEach(({ f, dpc }, i) => {
   let ci = parseFloat(f[ix.ci]); if (!isFinite(ci)) ci = .6; ci = Math.max(-.4, Math.min(2.2, ci));
   const [r, g, b] = bb(tempOf(ci));
   f32.set([x, y, z, isFinite(absmag) ? absmag : 15], i * 4);
-  c16[i] = (Math.round(r * 31) << 11) | (Math.round(g * 63) << 5) | Math.round(b * 31);
+  c8.set([r, g, b, 1].map((v, k) => k < 3 ? Math.round(Math.max(0, Math.min(1, v)) * 255) : 255), i * 4);
   const proper = f[ix.proper], bf = f[ix.bf].trim().replace(/\s+/g, ' '), hd = f[ix.hd], hip = f[ix.hip];
   const name = proper || bf || (hd && 'HD ' + hd) || (hip && 'HIP ' + hip) || '';
   if (name && mag < 6.5) named.push({

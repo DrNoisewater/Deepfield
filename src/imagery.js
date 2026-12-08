@@ -1,20 +1,29 @@
 // Real telescope imagery: NASA Image Library (desktop/dev), a bundled manifest, and user-attached files.
 const API = 'https://images-api.nasa.gov';
-export const state = { online: false, auto: true };
+export const state = { online: false, auto: true, checked: false, why: '' };
 
-export async function probe() {
-  try {
-    const c = new AbortController(); const t = setTimeout(() => c.abort(), 5000);
-    const r = await fetch(`${API}/search?q=nebula&media_type=image&page_size=1`, { signal: c.signal });
-    clearTimeout(t); state.online = r.ok;
-  } catch { state.online = false; }
-  return state.online;
+// fetch with a timeout (ms); aborts the request when it expires.
+export async function fetchT(url, opts = {}, ms = 12000) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+  try { return await fetch(url, { ...opts, signal: c.signal }); }
+  catch (e) { throw e.name === 'AbortError' ? new Error('timed out') : e; }
+  finally { clearTimeout(t); }
+}
+// state.why explains a failed probe: 'offline' (no network), 'timeout', or 'unavailable' (service/network refused it).
+let probing = null;
+export function probe() {
+  return probing || (probing = (async () => {
+    try { const r = await fetchT(`${API}/search?q=nebula&media_type=image&page_size=1`, {}, 6000); state.online = r.ok; state.why = r.ok ? '' : 'unavailable'; }
+    catch (e) { state.online = false; state.why = navigator.onLine === false ? 'offline' : e.message === 'timed out' ? 'timeout' : 'unavailable'; }
+    state.checked = true; probing = null; return state.online;
+  })());
 }
 
 const cache = new Map();
 export async function search(q) {
   if (cache.has(q)) return cache.get(q);
-  const r = await fetch(`${API}/search?q=${encodeURIComponent(q)}&media_type=image&page_size=12`);
+  const r = await fetchT(`${API}/search?q=${encodeURIComponent(q)}&media_type=image&page_size=12`);
+  if (!r.ok) throw new Error('NASA Image Library ' + r.status); // failures are never cached
   const j = await r.json();
   const items = (j.collection?.items || []).filter(it => it.data?.[0]?.nasa_id).map(it => ({
     id: it.data[0].nasa_id, title: it.data[0].title || q,
@@ -28,20 +37,21 @@ export async function search(q) {
 // (The asset list rarely has ~large; ~orig is usually the only full-size file.) Size is checked with a HEAD request.
 const MAX_BYTES = 30e6;
 export async function largeUrl(id) {
-  const r = await fetch(`${API}/asset/${encodeURIComponent(id)}`);
+  const r = await fetchT(`${API}/asset/${encodeURIComponent(id)}`);
+  if (!r.ok) throw new Error('NASA Image Library ' + r.status);
   const j = await r.json();
   const u = (j.collection?.items || []).map(i => i.href.replace(/^http:/, 'https:')).filter(h => /\.(jpe?g|png)$/i.test(h));
   const orig = u.find(h => /~orig\./i.test(h));
   if (orig) {
     try {
-      const h = await fetch(orig, { method: 'HEAD' });
+      const h = await fetchT(orig, { method: 'HEAD' }, 8000);
       const n = +h.headers.get('content-length') || 0;
       if (h.ok && (!n || n <= MAX_BYTES)) return orig;
     } catch { return orig; }
   }
   return u.find(h => /~large\./i.test(h)) || u.find(h => /~medium\./i.test(h)) || u.find(h => /~small\./i.test(h)) || orig || u[0];
 }
-export async function blobOf(url) { const r = await fetch(url); if (!r.ok) throw new Error(r.status); return r.blob(); }
+export async function blobOf(url, ms = 90000) { const r = await fetchT(url, {}, ms); if (!r.ok) throw new Error(r.status); return r.blob(); }
 
 // Images placed in public/images/ and listed in manifest.json ship with the app: {"orion": "orion.jpg", ...}
 export async function manifest() {
@@ -61,5 +71,15 @@ export async function idbGet(k) {
   await ready; if (!db) return null;
   return new Promise(res => { try { const r = db.transaction('img').objectStore('img').get(k); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); } catch { res(null); } });
 }
-export async function idbPut(k, v) { await ready; try { db && db.transaction('img', 'readwrite').objectStore('img').put(v, k); } catch { } }
+// Resolves true when stored; false on quota errors or when storage is unavailable.
+export async function idbPut(k, v) {
+  await ready; if (!db) return false;
+  return new Promise(res => { try { const t = db.transaction('img', 'readwrite'); t.objectStore('img').put(v, k); t.oncomplete = () => res(true); t.onerror = t.onabort = () => res(false); } catch { res(false); } });
+}
+// Delete entries whose key starts with prefix and whose .at is older than maxAge ms.
+export async function idbPrune(prefix, maxAge) {
+  await ready; if (!db) return;
+  try { const st = db.transaction('img', 'readwrite').objectStore('img'), old = Date.now() - maxAge;
+    st.openCursor().onsuccess = e => { const c = e.target.result; if (!c) return; if (String(c.key).startsWith(prefix) && !(c.value?.at > old)) c.delete(); c.continue(); }; } catch { }
+}
 export async function idbDel(k) { await ready; try { db && db.transaction('img', 'readwrite').objectStore('img').delete(k); } catch { } }
