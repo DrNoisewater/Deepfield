@@ -7,8 +7,14 @@ import { planetPixels, cloudsPixels, nebPixels } from './noise.js';
 import * as TX from './textures.js';
 import { starMat, atmoMat, sunMat, bhMat, uTime, GradeShader } from './shaders.js';
 import { belts, updateOrbits, orbitPath } from './solar.js';
-import { daysNow, bb } from './astro.js';
+import { daysNow, bb, hexOf } from './astro.js';
 import * as UI from './ui.js';
+import * as Bodies from './bodies.js';
+import { makeSky } from './sky.js';
+import { makeStarfield } from './starfield.js';
+import { loadExoplanets, systemObjects, hostPoints } from './exoplanets.js';
+import { makeHosts } from './hosts.js';
+import { KM } from './util.js';
 
 const $ = s => document.querySelector(s);
 const mobile = Math.min(innerWidth, innerHeight) < 700;
@@ -18,17 +24,25 @@ const ren = new THREE.WebGLRenderer({ canvas: $('#c'), antialias: !mobile, logar
 ren.setPixelRatio(dpr);
 ren.toneMapping = THREE.ACESFilmicToneMapping; ren.toneMappingExposure = 1.1;
 const maxAniso = ren.capabilities.getMaxAnisotropy();
-const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(55, 1, 1e-6, 1e14);
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(55, 1, 1e-6, 1e16);
 const light = new THREE.PointLight(0xfff4e6, 4.2, 0, 0); scene.add(light, new THREE.AmbientLight(0x30304a, .35));
 
 const { objs } = makeCatalog(mobile);
 const IDX = new Map(objs.map(o => [o.id, o])), byId = id => IDX.get(id);
+const KS_ = { planet: 2, moon: 1, sun: 3, star: 2, bh: 3, pulsar: 3, comet: 2, craft: 2, nebula: 3, cluster: 3, galaxy: 4, deep: 4, region: 6 }, BODY_ = { planet: 1, moon: 1, sun: 1, comet: 1, pulsar: 1 };
+// the same post-processing defaults makeCatalog() applies, for objects added at run time
+function defaults(o) {
+  o.pri = o.pri || KS_[o.kind];
+  if (!o.s) o.s = BODY_[o.kind] ? o.r * 7 : o.kind === 'star' ? o.r * 8 : o.kind === 'craft' ? o.r * 3 : o.kind === 'bh' ? o.r * 3 : o.kind === 'galaxy' ? o.r * 4 : o.r * 6;
+  o.vmin = o.vmin ?? o.s / 50;
+  o.vmax = o.vmax ?? ((o.kind === 'nebula' || o.kind === 'cluster') ? 6e4 : o.r * 400);
+}
 // Simulation clock: days since J2000, advancing at `speed` days per real second.
 const SPEEDS = [[0, 'Paused'], [1 / 86400, 'Real time'], [1 / 24, '1 hour/s'], [1, '1 day/s'], [30, '1 month/s'], [365.25, '1 year/s'], [36525, '100 years/s']];
 const sim = { t: daysNow(), speed: 3 };
 updateOrbits(objs, byId, sim.t);
-const layers = { solar: true, stars: true, exo: true, compact: true, nebula: true, galaxy: true, craft: true, region: true, orbits: true };
-const app = { objs, byId, sel: null, flyTo, user, drape, undrape, layers, sim, SPEEDS };
+const layers = { solar: true, stars: true, exo: true, compact: true, nebula: true, galaxy: true, craft: true, region: true, orbits: true, labels: true };
+const app = { objs, byId, sel: null, flyTo, user, drape, undrape, layers, sim, SPEEDS, addObjects, ensureSystem, setFly, pickExtra, ctl: null };
 const add = (m, p) => { p.add(m); return m; };
 const spr = (map, col, att, op = 1) => new THREE.Sprite(new THREE.SpriteMaterial({ map, color: col, sizeAttenuation: att, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false }));
 const toGeo = d => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(d.p, 3)); g.setAttribute('acol', new THREE.BufferAttribute(d.c, 3)); g.setAttribute('size', new THREE.BufferAttribute(d.s, 1)); return g; };
@@ -48,7 +62,7 @@ try {
 function job(key, kind, spec, w, cb) { const r = { job: kind, spec, w, cb }; if (worker) { pend.set(key, r); worker.postMessage({ key, job: kind, spec, w }); } else runLocal(r); }
 
 function upgrade(o) {
-  if (o.tex) {
+  if (o.tex && !o.realMap) {
     const big = ['earth', 'jupiter', 'saturn'].includes(o.id);
     job(o.id, 'planet', { id: o.id, tex: o.tex }, mobile ? 1024 : big ? 2048 : 1024, c => {
       if (o.id === 'jupiter') TX.jupiterSpot(c);
@@ -69,7 +83,10 @@ function upgrade(o) {
 }
 
 /* ---------- build objects ---------- */
-const heavy = [];
+const heavy = [], orbits = [];
+let uiReady = false;
+const OCOL = { planet: '#7fa8ff', dwarf: '#9a8fbf', moon: '#6f88aa', exo: '#7fffd4', star: '#ffcf8a', comet: '#9fd8ff' };
+const SOLID = { planet: 1.0003, moon: 1.0003, sun: 1.0003, star: 1.0003, pulsar: 1.5, bh: 1.5, comet: 3, craft: 4 };
 function buildHeavy(o) {
   const inner = o.inner;
   let d = null;
@@ -92,14 +109,14 @@ function buildHeavy(o) {
   if (app.sel === o) UI.preview(o);
 }
 
-for (const o of objs) {
+function buildObj(o) {
   o.g = new THREE.Group(); o.fx = new THREE.Group(); scene.add(o.g, o.fx); o.unit = o.r;
   let gc = o.col || '#ffffff', fs = .028, gt = glowT;
   if (o.tex) {
     o.cv = TX.planetQuick(o);
     const mt = TX.tex(o.cv);
     o.mesh = add(new THREE.Mesh(sph, new THREE.MeshStandardMaterial({ map: mt, roughness: o.id === 'earth' ? .7 : .92, metalness: 0, ...(o.glowy ? { emissive: 0xffffff, emissiveMap: mt, emissiveIntensity: .7 } : {}) })), o.g);
-    o.mesh.rotation.z = .35; fs = .009; gc = '#cfe6ff'; gt = dotT;
+    o.mesh.rotation.z = .35; fs = .009; gc = '#cfe6ff'; gt = dotT; o.mesh.scale.setScalar(1.0003); // circumscribe the facets so low flights never dip under the mesh
     if (ATMO[o.id] || o.atmo) add(new THREE.Mesh(sph, atmoMat(ATMO[o.id] || o.atmo, o.id === 'earth' ? 2.4 : 3)), o.g).scale.setScalar(o.id === 'earth' ? 1.035 : 1.025);
     if (o.ring) {
       const rg = new THREE.RingGeometry(1.25, 2.3, 192), R = TX.cv(1024, 4, x => { for (let i = 0; i < 1024; i++) { const t = i / 1024, a = (.18 + .62 * Math.abs(Math.sin(i * .021)) * (.7 + .3 * Math.sin(i * .37))) * (t > .58 && t < .63 ? .08 : 1); x.fillStyle = `rgba(226,206,162,${a})`; x.fillRect(i, 0, 1, 4); } });
@@ -108,11 +125,15 @@ for (const o of objs) {
       const m = add(new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ map: TX.tex(R), side: THREE.DoubleSide, transparent: true, depthWrite: false, roughness: 1 })), o.g);
       m.rotation.x = -P / 2 + .45;
     }
+    // photoreal hook: real maps, atmosphere and clouds supplied by bodies.js
+    if (Bodies.hasRealMap(o.id)) { o.realMap = true; Bodies.upgradeBody(o, { THREE, renderer: ren, maxAniso, mobile, light }); }
   }
   if (o.kind === 'sun' || o.kind === 'star') {
     // A real sphere with boiling granulation tinted by surface temperature; giants get bigger convection cells.
     const c = bb(o.T), giant = o.r > 10 * 696000 * 1.057e-13;
     o.mesh = add(new THREE.Mesh(sph, o.kind === 'sun' ? sunMat() : sunMat(c.map(v => .55 + v * .45), [c[0], c[1] * .55, c[2] * .35], giant ? 2.4 : 5, giant ? 2.2 : 3)), o.g);
+    o.mesh.scale.setScalar(1.0003);
+    if (o.kind === 'sun' && Bodies.hasRealMap(o.id)) { o.realMap = true; Bodies.upgradeBody(o, { THREE, renderer: ren, maxAniso, mobile, light }); }
     add(spr(glowT, o.col || '#ffd27a', true, .85), o.g).scale.set(6, 6, 1);
     add(spr(glowT, o.col || '#ff8a3a', true, .3), o.g).scale.set(20, 20, 1);
     fs = o.kind === 'sun' ? .06 : .04; gt = flareT; gc = o.col || '#ffe2a0';
@@ -154,6 +175,35 @@ for (const o of objs) {
   if (o.kind !== 'region') { o.glow = add(spr(gt, gc, false), o.fx); o.glow.scale.set(fs, fs, 1); }
   // visual radius: skip drawing bodies smaller than a pixel (the glow sprite stands in for them)
   if (o.tex || o.kind === 'star' || o.kind === 'sun' || o.kind === 'pulsar' || o.kind === 'craft' || o.kind === 'bh') o.vr = o.disk ? o.disk[1] * AU_ : o.kind === 'craft' ? o.r * 2 : o.kind === 'pulsar' ? o.r * 70 : o.kind === 'bh' ? o.r : o.ring ? o.r * 2.3 : o.r * (o.tex ? 1.05 : 20);
+  o.rel = new Float64Array(3); o.rl = new Float64Array(3); o.rp = [0, 0, 0]; o.root = o; o.par = null;
+}
+/* Add objects (catalogue specs or on-demand ones) to the scene: defaults, meshes, orbit line, label, id index. */
+function addObjects(list) {
+  const added = [];
+  for (const o of list) {
+    if (IDX.has(o.id)) continue;
+    defaults(o); buildObj(o); objs.push(o); IDX.set(o.id, o); added.push(o);
+    if (o.orb?.type === 'circ') { o.par = byId(o.orb.parent) || null; o.root = o.par ? o.par.root : o; }
+  }
+  updateOrbits(added, byId, sim.t);
+  for (const o of added) { if (o.orb) addOrbit(o); if (uiReady && o.el === undefined) UI.addLabel(o); }
+  return added;
+}
+function addOrbit(o) {
+  const path = orbitPath(o, byId); if (!path) return;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(path.pts, 3));
+  const col = OCOL[o.sub === 'exo' ? 'exo' : o.sub === 'dwarf' ? 'dwarf' : o.kind] || '#7fa8ff';
+  const line = new THREE.LineLoop(g, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: .4, depthWrite: false }));
+  scene.add(line); orbits.push({ o, line, ...path });
+}
+function removeObjects(list) {
+  for (const o of list) {
+    const i = objs.indexOf(o); if (i >= 0) objs.splice(i, 1);
+    IDX.delete(o.id); scene.remove(o.g, o.fx); o.el?.remove();
+    o.g.traverse(c => { if (c.isMesh || c.isPoints || c.isSprite) { if (c.geometry !== sph) c.geometry?.dispose?.(); const m = c.material; (Array.isArray(m) ? m : [m]).forEach(x => { x?.map?.dispose?.(); x?.dispose?.(); }); } });
+    for (let k = orbits.length - 1; k >= 0; k--) if (orbits[k].o === o) { scene.remove(orbits[k].line); orbits[k].line.geometry.dispose(); orbits.splice(k, 1); }
+    if (app.sel === o) app.sel = null;
+  }
 }
 /* ---------- spacecraft models, in metres ---------- */
 function buildCraft(o) {
@@ -186,15 +236,8 @@ const solarG = new THREE.Group(); scene.add(solarG);
 const B = belts(), beltM = { asteroids: starMat(dpr * .9, .8), kuiper: starMat(dpr * .9, .7), oort: starMat(dpr * .8, .5) }, beltG = {};
 for (const k of ['asteroids', 'kuiper', 'oort']) { beltG[k] = add(new THREE.Points(toGeo(B[k]), beltM[k]), solarG); }
 const helio = add(new THREE.Mesh(sph, atmoMat('#5f8fff', 1.6)), solarG); helio.scale.setScalar(120);
-const OCOL = { planet: '#7fa8ff', dwarf: '#9a8fbf', moon: '#6f88aa', exo: '#7fffd4', star: '#ffcf8a', comet: '#9fd8ff' };
-const orbits = [];
-for (const o of objs) {
-  if (!o.orb) continue; const path = orbitPath(o, byId); if (!path) continue;
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(path.pts, 3));
-  const col = OCOL[o.sub === 'exo' ? 'exo' : o.sub === 'dwarf' ? 'dwarf' : o.kind] || '#7fa8ff';
-  const line = new THREE.LineLoop(g, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: .4, depthWrite: false }));
-  scene.add(line); orbits.push({ o, line, ...path });
-}
+// Build every catalogue object (the list is emptied first so addObjects can register each one).
+{ const first = objs.splice(0, objs.length); IDX.clear(); addObjects(first); }
 
 // Milky Way first so the opening view fills in immediately.
 buildHeavy(heavy.splice(heavy.indexOf(byId('milkyway')), 1)[0]);
@@ -227,15 +270,26 @@ function undrape(o) {
   (o.proc || []).forEach(p => p.visible = true); if (o.stars) o.stars.visible = true;
 }
 
-/* ---------- camera + flight ---------- */
-let F = [...byId('here').pos], logD = 4.95, tLogD = logD, yaw = .7, pitch = .55, fly = null, focus = null, last = performance.now(), idle = 0, W = 1, H = 1, zDrag = false;
+
+/* ---------- camera + flight ----------
+   Floating origin: object o is drawn at rel(o) / D, where rel is measured from the eye (free flight) or from the orbit centre.
+   Orbiting objects keep their offset from the parent in o.rl (exact, local) and only the top-level object carries an absolute
+   position, so metres-above-a-planet flights stay jitter-free even 1000 ly from the Sun. The anchor A (+ offset FL) is the object
+   the camera is tied to; F is the absolute position (doubles) used for the far layers. */
+let F = [...byId('here').pos], A = null, FL = [0, 0, 0], logD = 4.95, tLogD = logD, yaw = .7, pitch = .55, fly = null, focus = null, last = performance.now(), idle = 0, W = 1, H = 1, zDrag = false;
+let free = false, spdMul = 1, boost = false;
+const Rf = [0, 0, 0], Ro = [0, 0, 0], sunRel = [0, 0, 0], q = new THREE.Quaternion(), qa = new THREE.Quaternion(), vel = [0, 0, 0];
+const AX = new THREE.Vector3(1, 0, 0), AY = new THREE.Vector3(0, 1, 0), AZ = new THREE.Vector3(0, 0, 1), dirv = new THREE.Vector3();
+let nearest = null, nearSolid = null, lastDn = 1, hygD = 1e9, hygTick = 0, flyTxt = '', flyAt = 0;
+let sf = null, hosts = null, hostSys = [], sky = null;
 function flyTo(o) {
+  if (free) setFly(false, true);
   const a = logD, b = Math.log10(o.s), dist = Math.hypot(o.pos[0] - F[0], o.pos[1] - F[1], o.pos[2] - F[2]), Lp = Math.log10(dist + 1e-30) + .3, up = Lp > Math.max(a, b);
   fly = { f0: [...F], f1: o.pos, a, b, Lp, up, k: 0, dur: Math.min(7, 1.3 + .17 * (up ? Math.abs(Lp - a) + Math.abs(Lp - b) : Math.abs(b - a))) };
-  focus = o;
+  focus = o; A = null;
 }
 function stepFly(dt) {
-  const f = fly; f.k = Math.min(1, f.k + dt / f.dur); const k = f.k, lerp = p => { F = f.f0.map((v, i) => v + (f.f1[i] - v) * p); };
+  const f = fly; f.k = Math.min(1, f.k + dt / f.dur); const k = f.k, lerp = p => { for (let i = 0; i < 3; i++) F[i] = f.f0[i] + (f.f1[i] - f.f0[i]) * p; };
   if (f.up) {
     if (k < .35) { lerp(0); logD = f.a + (f.Lp - f.a) * ease(k / .35); }
     else if (k < .65) { lerp(ease((k - .35) / .3)); logD = f.Lp; }
@@ -244,39 +298,220 @@ function stepFly(dt) {
   tLogD = logD;
   if (k >= 1) { F = [...f.f1]; fly = null; UI.onArrive(); }
 }
-const SURF = { planet: 1.3, moon: 1.3, sun: 1.3, star: 1.3, pulsar: 1.5, comet: 2, craft: 2.5, bh: .4 };
-const minLog = () => focus && SURF[focus.kind] ? Math.log10(focus.r * SURF[focus.kind]) : -10;
+const minLog = () => focus && SOLID[focus.kind] ? Math.log10(focus.r * Math.max(1.3, SOLID[focus.kind])) : -10;
 function user() { idle = 0; if (fly) { fly = null; tLogD = logD; } UI.stopTour(); }
 
-UI.init(app);
+/* nearest drawable object to a point `e` (eye-relative offsets), by surface distance */
+function nearestTo(ex, ey, ez) {
+  let best = null, bd = 1e300;
+  for (const o of objs) {
+    if (o.kind === 'region' || layers[o.layer] === false) continue;
+    const dx = o.rel[0] - ex, dy = o.rel[1] - ey, dz = o.rel[2] - ez, d = Math.sqrt(dx * dx + dy * dy + dz * dz) - o.r * (SOLID[o.kind] || 1);
+    if (d < bd) { bd = d; best = o; }
+  }
+  return best;
+}
+function setFly(on, quiet) {
+  if (on === free) return;
+  if (on) {
+    UI.stopTour(); fly = null;
+    const D = 10 ** logD, cx = cam.position.x * D, cy = cam.position.y * D, cz = cam.position.z * D, n = nearestTo(cx, cy, cz);
+    if (!n) return;
+    FL = [cx - n.rel[0], cy - n.rel[1], cz - n.rel[2]]; A = n; focus = null; free = true; q.copy(cam.quaternion); vel[0] = vel[1] = vel[2] = 0; hygD = 1e9;
+    lastDn = 1e300; nearest = null; nearSolid = null;
+  } else {
+    const n = nearest || nearestTo(0, 0, 0); free = false; focus = n; if (!n) return;
+    const d = Math.hypot(n.rel[0], n.rel[1], n.rel[2]) || 1, c = [-n.rel[0] / d, -n.rel[1] / d, -n.rel[2] / d];
+    yaw = Math.atan2(c[0], c[2]); pitch = Math.asin(cl(c[1], -1, 1)); logD = tLogD = Math.max(Math.log10(d), minLog()); A = n; FL = [0, 0, 0]; F = [...n.pos]; idle = 0;
+    if (!quiet) UI.select(n, false);
+  }
+  document.body.classList.toggle('flying', free); UI.flyState(free);
+}
+
+UI.init(app); uiReady = true;
 UI.initTime(() => { sim.t = daysNow(); });
 
 /* ---------- input ---------- */
-const cvs = $('#c'), pts = new Map(); let pinch = 0;
-cvs.addEventListener('wheel', e => { e.preventDefault(); user(); tLogD += e.deltaY * (e.deltaMode ? .04 : .0013); }, { passive: false });
-cvs.addEventListener('pointerdown', e => { cvs.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); pinch = 0; user(); });
+const cvs = $('#c'), pts = new Map(); let pinch = 0, lastMid = 0;
+const keys = new Set(), inp = { x: 0, y: 0, z: 0, roll: 0 }, joy = { x: 0, y: 0 }, touch = { z: 0, y: 0, boost: false };
+const lookBy = (dx, dy) => { const s = .0028; q.multiply(qa.setFromAxisAngle(AY, -dx * s)); q.multiply(qa.setFromAxisAngle(AX, -dy * s)); q.normalize(); };
+cvs.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (free) { spdMul = cl(spdMul * Math.exp(-e.deltaY * (e.deltaMode ? .04 : .0012)), 1e-3, 1e6); return; }
+  user(); tLogD += e.deltaY * (e.deltaMode ? .04 : .0013);
+}, { passive: false });
+cvs.addEventListener('pointerdown', e => { cvs.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); pinch = 0; lastMid = 0; user(); });
 cvs.addEventListener('pointermove', e => {
+  if (free && document.pointerLockElement === cvs) { lookBy(e.movementX, e.movementY); return; }
   const p = pts.get(e.pointerId); if (!p) return;
-  if (pts.size === 1) { yaw -= (e.clientX - p[0]) * .005; pitch = cl(pitch + (e.clientY - p[1]) * .005, -1.5, 1.5); }
+  if (pts.size === 1) {
+    if (free) lookBy(e.clientX - p[0], e.clientY - p[1]);
+    else { yaw -= (e.clientX - p[0]) * .005; pitch = cl(pitch + (e.clientY - p[1]) * .005, -1.5, 1.5); }
+  }
   pts.set(e.pointerId, [e.clientX, e.clientY]);
-  if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) tLogD -= Math.log10(d / pinch) * 1.6; pinch = d; }
+  if (pts.size === 2) {
+    const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), mid = (a[1] + b[1]) / 2;
+    if (free) { if (lastMid) touch.z = cl((lastMid - mid) * .08, -1, 1); lastMid = mid; }
+    else if (pinch) tLogD -= Math.log10(d / pinch) * 1.6;
+    pinch = d;
+  }
 });
 let down = null;
 cvs.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY, performance.now()]; });
 const up = e => {
   if (down && pts.size === 1 && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6 && performance.now() - down[2] < 400) UI.pick(e.clientX, e.clientY);
-  pts.delete(e.pointerId); pinch = 0; down = null;
+  pts.delete(e.pointerId); pinch = 0; lastMid = 0; touch.z = 0; down = null;
 };
 cvs.addEventListener('pointerup', up); cvs.addEventListener('pointercancel', up);
+cvs.addEventListener('dblclick', () => { if (free) cvs.requestPointerLock?.(); });
 const zs = $('#zs');
-zs.oninput = () => { user(); zDrag = true; tLogD = +zs.value; }; zs.onchange = () => zDrag = false;
-$('#zi').onclick = () => { user(); tLogD -= .6; }; $('#zo').onclick = () => { user(); tLogD += .6; };
+zs.oninput = () => { user(); if (free) setFly(false); zDrag = true; tLogD = +zs.value; }; zs.onchange = () => zDrag = false;
+$('#zi').onclick = () => { user(); if (free) spdMul = cl(spdMul * 2, 1e-3, 1e6); else tLogD -= .6; };
+$('#zo').onclick = () => { user(); if (free) spdMul = cl(spdMul / 2, 1e-3, 1e6); else tLogD += .6; };
+$('#fly').onclick = () => setFly(!free);
+const FLYKEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyC', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
 addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT') return;
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'KeyF' && !e.repeat) { setFly(!free); return; }
+  if (free) {
+    if (FLYKEYS.has(e.code)) { keys.add(e.code); e.preventDefault(); }
+    if (e.code === 'KeyL' && !e.repeat) { if (document.pointerLockElement) document.exitPointerLock(); else cvs.requestPointerLock?.(); }
+    return;
+  }
   if (e.key === '+' || e.key === '=') { user(); tLogD -= .3; } if (e.key === '-') { user(); tLogD += .3; }
   if (e.key === 'ArrowLeft') { user(); yaw += .08; } if (e.key === 'ArrowRight') { user(); yaw -= .08; }
   if (e.key === 'ArrowUp') { user(); pitch = cl(pitch + .06, -1.5, 1.5); } if (e.key === 'ArrowDown') { user(); pitch = cl(pitch - .06, -1.5, 1.5); }
 });
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+// touch joystick + buttons (shown while flying on touch screens)
+{
+  const j = $('#joy'), k = $('#joyk');
+  const mv = e => { const r = j.getBoundingClientRect(), R = r.width / 2; let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R; const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } joy.x = x; joy.y = y; k.style.transform = `translate(${x * R * .6}px,${y * R * .6}px)`; };
+  j.addEventListener('pointerdown', e => { e.stopPropagation(); j.setPointerCapture(e.pointerId); mv(e); });
+  j.addEventListener('pointermove', e => { if (j.hasPointerCapture(e.pointerId)) mv(e); });
+  const end = () => { joy.x = joy.y = 0; k.style.transform = ''; };
+  j.addEventListener('pointerup', end); j.addEventListener('pointercancel', end);
+  const hold = (id, f) => { const b = $(id); b.addEventListener('pointerdown', e => { e.stopPropagation(); b.setPointerCapture(e.pointerId); f(1); }); const off = () => f(0); b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); };
+  hold('#fup', v => touch.y = v); hold('#fdn', v => touch.y = -v); hold('#fbo', v => touch.boost = !!v);
+}
+function readInput(dt) {
+  const K = c => keys.has(c) ? 1 : 0;
+  inp.x = K('KeyD') + K('ArrowRight') - K('KeyA') - K('ArrowLeft') + joy.x;
+  inp.z = K('KeyW') + K('ArrowUp') - K('KeyS') - K('ArrowDown') - joy.y + touch.z;
+  inp.y = K('Space') - K('KeyC') + touch.y; inp.roll = K('KeyE') - K('KeyQ');
+  boost = keys.has('ShiftLeft') || keys.has('ShiftRight') || touch.boost;
+  const gp = navigator.getGamepads?.()[0];
+  if (gp) {
+    const dz = v => Math.abs(v) < .12 ? 0 : v, ax = gp.axes;
+    inp.x += dz(ax[0] || 0); inp.z -= dz(ax[1] || 0);
+    if (dz(ax[2] || 0) || dz(ax[3] || 0)) lookBy(dz(ax[2] || 0) * dt * 700, dz(ax[3] || 0) * dt * 700);
+    inp.y += (gp.buttons[7]?.value || 0) - (gp.buttons[6]?.value || 0);
+    inp.roll += (gp.buttons[5]?.pressed ? 1 : 0) - (gp.buttons[4]?.pressed ? 1 : 0);
+    if (gp.buttons[0]?.pressed) boost = true;
+  }
+  if (!touch.z || pts.size < 2) touch.z *= .9;
+  if (inp.roll) { q.multiply(qa.setFromAxisAngle(AZ, -inp.roll * dt * 1.2)); q.normalize(); }
+}
+// free-flight movement: speed is proportional to the distance to the nearest surface
+function stepFree(dt) {
+  readInput(dt);
+  const sp = Math.max(lastDn, 1e-16) * .75 * spdMul * (boost ? 6 : 1);
+  dirv.set(inp.x, inp.y, -inp.z); const m = dirv.length(); if (m > 1) dirv.multiplyScalar(1 / m); dirv.applyQuaternion(q);
+  const k = Math.min(1, dt * 7);
+  for (let i = 0; i < 3; i++) vel[i] += (dirv.getComponent(i) * sp - vel[i]) * k;
+  let mx = vel[0] * dt, my = vel[1] * dt, mz = vel[2] * dt;
+  const ml = Math.sqrt(mx * mx + my * my + mz * mz), cap = .5 * Math.max(lastDn, 1e-16);
+  if (ml > cap) { const s = cap / ml; mx *= s; my *= s; mz *= s; }
+  FL[0] += mx; FL[1] += my; FL[2] += mz;
+  const ns = nearSolid;
+  if (ns) { // never end up inside a solid body: push out along the surface normal and drop the inward velocity
+    const rx = ns.rel[0] - mx, ry = ns.rel[1] - my, rz = ns.rel[2] - mz, d = Math.sqrt(rx * rx + ry * ry + rz * rz), rmin = ns.r * SOLID[ns.kind] + 3.2e-16;
+    if (d < rmin && d > 0) {
+      const s = (rmin - d) / d; FL[0] -= rx * s; FL[1] -= ry * s; FL[2] -= rz * s;
+      const nx = rx / d, ny = ry / d, nz = rz / d, vd = vel[0] * nx + vel[1] * ny + vel[2] * nz;
+      if (vd > 0) { vel[0] -= vd * nx; vel[1] -= vd * ny; vel[2] -= vd * nz; }
+    }
+  }
+  q.normalize();
+}
+const KMS = 1 / KM, CLY = 31557600, g3 = v => v >= 1e5 || v < .01 ? v.toExponential(1) : v >= 100 ? v.toFixed(0) : v.toPrecision(3);
+function flyText(dn) {
+  const sp = Math.hypot(vel[0], vel[1], vel[2]);
+  return { km: g3(sp * KMS), c: g3(sp * CLY), ly: sp ? g3(sp) : '0', mul: spdMul, boost, alt: dn, near: nearest ? nearest.name : '', solid: !!(nearest && SOLID[nearest.kind]) };
+}
+
+app.dbg = () => ({ anim: !!fly, F, A: A && A.id, FL, logD, lastDn, free, near: nearest && nearest.id, hygD, focus: focus && focus.id, sel: app.sel && app.sel.id });
+window.deepfield = app;
+/* ---------- starfield, exoplanet host stars, sky (loaded after the first frame) ---------- */
+const sysCache = new Map(), sysByObj = new Map();
+function ensureSystem(sys) {
+  let l = sysCache.get(sys.id);
+  if (l) { sysCache.delete(sys.id); sysCache.set(sys.id, l); return l; }
+  l = addObjects(systemObjects(sys)); sysCache.set(sys.id, l);
+  const hi = hostSys.indexOf(sys); if (hi >= 0 && hosts && l.length) hosts.hide(hi);
+  if (sysCache.size > 24) for (const [id, lst] of sysCache) { // evict the oldest system nobody is looking at
+    if (id === sys.id || lst.some(o => o === focus || o === A || o === app.sel || o === nearest || (A && A.root === o.root))) continue;
+    removeObjects(lst); sysCache.delete(id);
+    const s0 = hostSys.find(s => s.id === id), j = s0 ? hostSys.indexOf(s0) : -1; if (j >= 0 && hosts) hosts.hide(j, false);
+    break;
+  }
+  return l;
+}
+function hygNearest() {
+  const g = sf.points.geometry, hi = g.attributes.position.array, lo = g.attributes.plo.array, n = sf.count, e0 = F[0], e1 = F[1], e2 = F[2];
+  let b = 1e300;
+  for (let i = 0, j = 0; i < n; i++, j += 3) { const dx = hi[j] - e0 + lo[j], dy = hi[j + 1] - e1 + lo[j + 1], dz = hi[j + 2] - e2 + lo[j + 2], d = dx * dx + dy * dy + dz * dz; if (d < b) b = d; }
+  return Math.sqrt(b);
+}
+const RSUN_ = 696000 * KM;
+function starFromNamed(s) {
+  const have = byId(s.id); if (have) return have;
+  const ci = s.ci ?? .6, T = cl(4600 * (1 / (.92 * ci + 1.7) + 1 / (.92 * ci + .62)), 2300, 40000);
+  const L = 10 ** (-.4 * (s.absmag - 4.83)), rs = cl(Math.sqrt(L) / ((T / 5772) ** 2), .05, 3000), n3 = x => x.toLocaleString('en-US', { maximumSignificantDigits: 3 });
+  return addObjects([{
+    id: s.id, name: s.name, kind: 'star', layer: 'stars', pos: [...s.pos], r: rs * RSUN_, T, col: hexOf(bb(T)), type: `${(s.spect || '').trim() || 'Catalogue'} star`,
+    txt: `${s.name} lies ${n3(s.dist)} light-years from the Sun and shines at apparent magnitude ${s.mag}.`, q: s.name,
+    vmax: s.dist < 60 ? 250 : Math.max(3000, s.dist * 6), dist: s.dist,
+    facts: [['Radius', `${n3(rs)} × Sun`], ['Surface temperature', `${Math.round(T).toLocaleString('en-US')} K (from colour)`], ['Apparent magnitude', String(s.mag)], ['Absolute magnitude', String(s.absmag)]],
+  }])[0];
+}
+app.openNamed = s => { const o = starFromNamed(s); UI.select(o, true); };
+app.openExo = (sys, planet) => {
+  const l = ensureSystem(sys);
+  const id = planet ? 'x:' + String(planet.pl_name).replace(/\s+/g, '_') : sys.known || sys.id, o = byId(id) || l[0] || (sys.known && byId(sys.known));
+  if (o) UI.select(o, true);
+};
+const pv = new THREE.Vector3();
+function pickExtra(x, y) {
+  let best = null, bd = 18, D = 10 ** logD;
+  const test = (px, py, pz) => {
+    pv.set((px - F[0]) / D, (py - F[1]) / D, (pz - F[2]) / D).sub(cam.position);
+    if (pv.dot(fwd) <= 0) return -1;
+    pv.add(cam.position).project(cam); return Math.hypot((pv.x + 1) / 2 * W - x, (1 - pv.y) / 2 * H - y);
+  };
+  if (layers.exo !== false && hosts && hosts.points.material.uniforms.uOpacity.value > .1) for (const s of hostSys) { if (sysCache.has(s.id)) continue; const d = test(s.pos[0], s.pos[1], s.pos[2]); if (d >= 0 && d < bd) { bd = d; best = { sys: s }; } }
+  if (layers.stars !== false && sf && sf.points.visible) for (const s of sf.named) {
+    if (byId(s.id)) continue; const e = Math.hypot(s.pos[0] - F[0] - cam.position.x * D, s.pos[1] - F[1] - cam.position.y * D, s.pos[2] - F[2] - cam.position.z * D);
+    if (s.absmag + 5 * Math.log10(Math.max(e, 1e-4) / 32.6156) > 5.5) continue;
+    const d = test(s.pos[0], s.pos[1], s.pos[2]); if (d >= 0 && d < bd) { bd = d; best = { star: s }; }
+  }
+  if (!best) return false;
+  user(); if (best.sys) app.openExo(best.sys); else app.openNamed(best.star);
+  return true;
+}
+async function loadLayers() {
+  const [sfR, exR] = await Promise.allSettled([makeStarfield({ THREE, dpr }), loadExoplanets()]);
+  if (sfR.status === 'fulfilled') { sf = sfR.value; scene.add(sf.points); app.sf = sf; } else console.warn('Starfield unavailable', sfR.reason);
+  let exo = null;
+  if (exR.status === 'fulfilled') {
+    exo = exR.value; app.exo = exo;
+    const hp = hostPoints(exo.systems); hostSys = hp.systems;
+    hosts = makeHosts({ THREE, dpr }, hostSys); scene.add(hosts.points);
+  } else console.warn('Exoplanets unavailable', exR.reason);
+  UI.setSources({ named: sf ? sf.named : [], exo, hostSys });
+}
+try { sky = makeSky({ THREE }); if (sky) scene.add(sky.mesh); } catch (e) { console.warn('Sky unavailable', e); sky = null; }
 
 /* ---------- post-processing (loaded after the first frame) ---------- */
 let comp = null, grade = null;
@@ -304,21 +539,51 @@ addEventListener('resize', size); size();
 
 /* ---------- frame ---------- */
 const v = new THREE.Vector3(), fwd = new THREE.Vector3(), th = Math.tan(55 * P / 360), _v = new THREE.Vector3(), _down = new THREE.Vector3(0, -1, 0);
+const ctx2 = { cam, light, D: 1, app_: 0 };
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now; idle += dt; uTime.value = now / 1000;
   sim.t += SPEEDS[sim.speed][0] * dt; updateOrbits(objs, byId, sim.t);
-  if (fly) stepFly(dt); else { if (focus) { F[0] = focus.pos[0]; F[1] = focus.pos[1]; F[2] = focus.pos[2]; } tLogD = cl(tLogD, minLog(), 11.3); logD += (tLogD - logD) * Math.min(1, dt * 7); }
-  if (idle > 6 && !fly) yaw += dt * .025;
+  if (free) {
+    stepFree(dt); tLogD = cl(Math.log10(Math.max(lastDn, 1e-17) * 3), -16.5, 11.3); logD += (tLogD - logD) * Math.min(1, dt * 5);
+  } else if (fly) stepFly(dt);
+  else { if (focus) { A = focus; FL[0] = FL[1] = FL[2] = 0; } tLogD = cl(tLogD, minLog(), 11.3); logD += (tLogD - logD) * Math.min(1, dt * 7); }
+  if (idle > 6 && !fly && !free) yaw += dt * .025;
   const D = 10 ** logD;
-  cam.position.set(Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(); cam.getWorldDirection(fwd);
+  if (free) { cam.position.set(0, 0, 0); cam.quaternion.copy(q); cam.updateMatrixWorld(); }
+  else { cam.position.set(Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(); }
+  cam.getWorldDirection(fwd);
+  // exact offsets from each object's parent (local orbit), then the reference point for this frame
+  const tt = 6.283185307 * sim.t;
   for (const o of objs) {
-    const x = (o.pos[0] - F[0]) / D, y = (o.pos[1] - F[1]) / D, z = (o.pos[2] - F[2]) / D;
-    o.g.position.set(x, y, z); o.fx.position.set(x, y, z); o.g.scale.setScalar(o.unit / D); o.rp = [x, y, z];
+    const b = o.orb, r = o.rl;
+    if (b && o.par && b.type === 'circ') { const p = o.par.rl, th_ = b.phase + tt / b.P, cs = Math.cos(th_) * b.a, sn = Math.sin(th_) * b.a; r[0] = p[0] + cs * b.ex[0] + sn * b.ey[0]; r[1] = p[1] + cs * b.ex[1] + sn * b.ey[1]; r[2] = p[2] + cs * b.ex[2] + sn * b.ey[2]; }
+    else r[0] = r[1] = r[2] = 0;
+  }
+  let R0, R1, R2;
+  if (A) {
+    const rp = A.root.pos, al = A.rl; R0 = rp[0]; R1 = rp[1]; R2 = rp[2]; Ro[0] = al[0] + FL[0]; Ro[1] = al[1] + FL[1]; Ro[2] = al[2] + FL[2];
+    F[0] = R0 + Ro[0]; F[1] = R1 + Ro[1]; F[2] = R2 + Ro[2];
+  } else { R0 = F[0]; R1 = F[1]; R2 = F[2]; Ro[0] = Ro[1] = Ro[2] = 0; }
+  sunRel[0] = -R0 - Ro[0]; sunRel[1] = -R1 - Ro[1]; sunRel[2] = -R2 - Ro[2];
+  let nb = null, nbd = 1e300, ns = null, nsd = 1e300;
+  const labelsOn = layers.labels !== false;
+  for (const o of objs) {
+    const rp = o.root.pos, rl = o.rl, rel = o.rel;
+    const rx = (rp[0] - R0) + (rl[0] - Ro[0]), ry = (rp[1] - R1) + (rl[1] - Ro[1]), rz = (rp[2] - R2) + (rl[2] - Ro[2]);
+    rel[0] = rx; rel[1] = ry; rel[2] = rz;
+    const x = rx / D, y = ry / D, z = rz / D;
+    o.g.position.set(x, y, z); o.fx.position.set(x, y, z); o.g.scale.setScalar(o.unit / D); o.rp[0] = x; o.rp[1] = y; o.rp[2] = z;
     const app_ = (o.r / D) / th * H / 2; o.app = app_;
     const lay = layers[o.layer] !== false; o.g.visible = lay && (!o.vr || o.vr / D / th * H > .4); o.fx.visible = lay; if (!lay) continue;
+    if (free && o.kind !== 'region') { // nearest surface for speed, anchoring and collisions
+      const d = Math.sqrt(rx * rx + ry * ry + rz * rz), sf_ = SOLID[o.kind];
+      const de = sf_ ? d - (o.r * sf_ + 3.2e-16) : o.kind === 'galaxy' ? Math.max(d - o.r, 5) : Math.max(d - o.r, o.r * .05);
+      o.de = de; if (de < nbd) { nbd = de; nb = o; } if (sf_ && de < nsd) { nsd = de; ns = o; }
+    }
+    if (o.onFrame) { ctx2.D = D; ctx2.app_ = o.app; o.onFrame(dt, o, ctx2); }
     if (o.quad && app_ > .5) o.quad.quaternion.copy(cam.quaternion);
     if (o.spin) o.spin.rotation.y += dt * (o.period > .5 ? 6.283 / o.period : 6);
-    if (o.tail) { const r = Math.hypot(...o.pos) / AU_, L = r > 5 ? 0 : 1.8e6 / Math.max(r * r, .3); o.tail.visible = L > 0; if (L) { o.tail.scale.set(L * .15, L, L * .15); _v.set(...o.pos).normalize(); o.tail.quaternion.setFromUnitVectors(_down, _v); } }
+    if (o.tail) { const r = Math.hypot(o.pos[0], o.pos[1], o.pos[2]) / AU_, L = r > 5 ? 0 : 1.8e6 / Math.max(r * r, .3); o.tail.visible = L > 0; if (L) { o.tail.scale.set(L * .15, L, L * .15); _v.set(o.pos[0], o.pos[1], o.pos[2]).normalize(); o.tail.quaternion.setFromUnitVectors(_down, _v); } }
     if (o.mesh && app_ > 1) { o.mesh.rotation.y += dt * (o.kind === 'sun' ? .01 : .04); if (o.cloud) o.cloud.rotation.y += dt * .05; }
     if (o.stars) o.stars.material.uniforms.uOpacity.value = cl(app_ / 30, 0, 1) * .9;
     if (o.pm) { o.pm.uniforms.uOpacity.value = cl(app_ / 25, 0, 1) * .95 * (o.photo ? .2 : 1); o.g.visible = app_ > .6; }
@@ -327,23 +592,35 @@ function frame(now) {
       const K = o.kind;
       let op = K === 'star' || K === 'sun' || K === 'pulsar' ? (app_ < 3 ? 1 : cl(1.1 - app_ / 40, .2, 1)) : K === 'bh' ? cl(1 - app_ / 20, 0, 1) : K === 'planet' || K === 'moon' || K === 'craft' || K === 'comet' ? (app_ < 4 ? 1 : 0) : cl(1 - app_ / 60, 0, 1);
       if (D > o.vmax * 3 && K !== 'galaxy' && K !== 'deep') op = 0;
+      if (K === 'nebula' || K === 'cluster') op *= cl(app_ / 1.5, 0, 1); // tiny far nebulae/clusters must not pile up into a glare
       o.glow.material.opacity = op; o.fx.visible = op > .01;
     }
     if (o.app > 50 && !o.autoTried) UI.autoImage(o);
   }
+  if (free) {
+    let dn = nbd; nearest = nb; nearSolid = ns;
+    if (sf && layers.stars !== false && (hygTick++ & 3) === 0) hygD = hygNearest();
+    if (sf && layers.stars !== false) dn = Math.min(dn, Math.max(hygD, .02));
+    lastDn = Math.max(dn, 0);
+    if (nb && nb !== A && (!A || nb.de < .6 * (A.de ?? 1e300))) { FL = [-nb.rel[0], -nb.rel[1], -nb.rel[2]]; A = nb; } // switch anchor: same eye position, finer local frame
+    if (now - flyAt > 90) { flyAt = now; UI.updateFly(flyText(lastDn)); }
+  }
   { // light the scene from the star that the focused object belongs to
-    let h = focus || objs[0]; while (h.orb && h.orb.parent && h.kind !== 'star') h = byId(h.orb.parent);
+    let h = (free ? nearest : focus) || objs[0]; while (h.orb && h.orb.parent && h.kind !== 'star') h = byId(h.orb.parent) || objs[0];
     if (h.kind !== 'star' && h.kind !== 'sun') h = h.kind === 'bh' ? h : objs[0];
-    light.position.set(...h.rp);
+    light.position.set(h.rp[0], h.rp[1], h.rp[2]);
   }
   if (logD > 5.8 && !webM) buildWeb();
   if (webM) {
-    webG.position.set(-F[0] / D, -F[1] / D, -F[2] / D); webG.scale.setScalar(1e9 / D);
+    webG.position.set(sunRel[0] / D, sunRel[1] / D, sunRel[2] / D); webG.scale.setScalar(1e9 / D);
     webM.uniforms.uOpacity.value = cl((logD - 6.4) / 1.6, 0, 1) * .85; webG.visible = logD > 6.3; cmbM.opacity = cl((logD - 9.8), 0, 1) * .45;
   }
-  skyG.position.copy(cam.position); const sop = cl(1 - (logD - 3) / 1.4, 0, 1); skyM.uniforms.uOpacity.value = sop * .85; skyG.visible = sop > 0;
+  skyG.position.copy(cam.position); const sop = cl(1 - (logD - 3) / 1.4, 0, 1) * (sf ? .3 : 1); skyM.uniforms.uOpacity.value = sop * .85; skyG.visible = sop > 0 && !sky && layers.stars !== false;
+  if (sky) sky.update(logD, cam);
+  if (sf) { sf.points.visible = layers.stars !== false; sf.update(F, D, cam, H, th); }
+  if (hosts) { hosts.points.visible = layers.exo !== false; hosts.update(F, D, cam, logD); }
   { // belts and heliosphere
-    solarG.position.set(-F[0] / D, -F[1] / D, -F[2] / D); solarG.scale.setScalar(AU_ / D); solarG.visible = layers.solar;
+    solarG.position.set(sunRel[0] / D, sunRel[1] / D, sunRel[2] / D); solarG.scale.setScalar(AU_ / D); solarG.visible = layers.solar;
     beltM.asteroids.uniforms.uOpacity.value = beltM.kuiper.uniforms.uOpacity.value = cl((logD + 5) / 1, 0, 1) * cl((-.6 - logD) / 1, 0, 1) * .8;
     beltM.oort.uniforms.uOpacity.value = cl((logD + 2.6) / .8, 0, 1) * cl((1.4 - logD) / 1, 0, 1) * .6;
     helio.visible = logD > -3.4 && logD < -.8;
@@ -351,12 +628,12 @@ function frame(now) {
   for (const r of orbits) {
     const px = r.size / D / th * H / 2, on = layers.orbits && layers[r.o.layer] !== false && px > 8 && px < 4e5;
     r.line.visible = on; if (!on) continue;
-    const c = r.center(); r.line.position.set((c[0] - F[0]) / D, (c[1] - F[1]) / D, (c[2] - F[2]) / D); r.line.scale.setScalar(r.unit / D);
+    const c = r.o.par ? r.o.par.rel : sunRel; r.line.position.set(c[0] / D, c[1] / D, c[2] / D); r.line.scale.setScalar(r.unit / D);
     r.line.material.opacity = cl(px / 60, 0, 1) * cl((2e5 - px) / 1e5, 0, 1) * (r.o === app.sel ? .9 : .4);
   }
   if (heavy.length) { heavy.sort((a, b) => (b.app || 0) - (a.app || 0)); buildHeavy(heavy.shift()); }
-  { const o = objs.find(o => !o.hd && (o.tex || o.neb) && o.app > (o.tex ? 5 : 14)); if (o) { o.hd = 1; upgrade(o); } }
-  UI.updateLabels(D, cam, fwd, W, H, v);
+  for (const o of objs) if (!o.hd && (o.tex || o.neb) && o.app > (o.tex ? 5 : 14)) { o.hd = 1; upgrade(o); break; }
+  if (labelsOn) UI.updateLabels(D, cam, fwd, W, H, v); else UI.hideLabels();
   UI.updateHud(logD, D, th, cam.aspect, zDrag);
   UI.updateTime(sim);
   if (grade) grade.uniforms.uTime.value = now / 1000;
@@ -366,3 +643,4 @@ function frame(now) {
 $('#load').classList.add('gone');
 requestAnimationFrame(frame);
 setTimeout(addPost, 300);
+setTimeout(loadLayers, 50);
