@@ -56,7 +56,13 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0 0 12px;font
 .thumbs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px}
 .th{aspect-ratio:1;padding:0;border:2px solid transparent;border-radius:8px;overflow:hidden;background:#000;cursor:pointer}
 .th img{width:100%;height:100%;object-fit:cover;display:block}.th.on{border-color:var(--gold)}.th:hover{border-color:var(--acc)}
-.acts{display:flex;gap:8px;flex-wrap:wrap}.up{display:inline-flex;align-items:center;border-color:#ffc46b66}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+#pv.zoomable{cursor:zoom-in}
+#vw{position:fixed;inset:0;z-index:20;background:#000e;overflow:hidden;touch-action:none;cursor:grab}#vw[hidden]{display:none}#vw:active{cursor:grabbing}
+#vwi{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;user-select:none;image-rendering:auto}
+#vw .vwb{position:absolute;left:12px;right:12px;top:max(12px,env(safe-area-inset-top));display:flex;gap:10px;align-items:center;padding:6px 8px 6px 16px;border-radius:24px;background:var(--glass);backdrop-filter:blur(10px);border:1px solid var(--line);cursor:default}
+#vwt{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}#vws{opacity:.75;white-space:nowrap}
+#vw .vwh{position:absolute;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);opacity:.6;pointer-events:none;white-space:nowrap}
 .links{font-size:13px;color:var(--dim);margin:12px 0 8px}.links a{color:var(--gold);margin-right:8px;white-space:nowrap}
 @media(max-width:700px){#panel{left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right));width:auto;top:auto;bottom:calc(var(--hud-h) + 6px);max-height:min(55%,calc(100% - var(--top-h) - var(--hud-h) - 60px));transform:translateY(30px)}.thumbs{grid-template-columns:repeat(6,minmax(0,1fr))}}
 @media(max-height:500px) and (orientation:landscape){#panel{left:auto;right:max(8px,env(safe-area-inset-right));width:min(340px,46vw);top:calc(var(--top-h) + 46px);bottom:calc(var(--hud-h) + 6px);max-height:none;transform:translateX(30px)}.thumbs{grid-template-columns:repeat(4,minmax(0,1fr))}}

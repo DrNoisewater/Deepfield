@@ -32,9 +32,12 @@
   <section class="imgs"><div class="ih"><b>Telescope images</b><span id="pist" aria-live="polite"></span><button class="btn sm" id="pirt" hidden>Retry</button></div><div class="thumbs" id="pth"></div></section>
   <section class="imgs" id="plive" hidden><div class="ih"><b>Live</b><span id="plst" aria-live="polite"></span></div><div class="lv" id="plb"></div>
     <figure id="plf" hidden><img id="pli" alt=""><figcaption id="plc"></figcaption></figure></section>
-  <div class="acts"><button class="btn" id="pfly">Fly here</button><label class="btn up" tabindex="0">Attach image<input type="file" accept="image/jpeg,image/png,image/webp" id="pf" hidden></label><button class="btn" id="prm" hidden>Remove image</button></div>
+  <div class="acts"><button class="btn" id="pfly">Fly here</button><button class="btn" id="pfull" hidden>View full size</button><button class="btn" id="prm" hidden>Remove image</button></div>
   <p class="links">Browse: <a id="plink" target="_blank" rel="noopener">NASA ↗</a> <a id="plink2" target="_blank" rel="noopener">ESA/Webb ↗</a> <a id="plink3" target="_blank" rel="noopener">ESA/Hubble ↗</a></p>
 </aside>
+<div id="vw" hidden role="dialog" aria-modal="true" aria-label="Full-size image"><img id="vwi" alt="" draggable="false">
+  <div class="vwb"><span id="vwt"></span><small id="vws"></small><button class="btn sm" id="vw1" title="Fit / actual pixels (double-click)">1:1</button><button class="btn sm" id="vwx">Close</button></div>
+  <small class="vwh">Scroll or pinch to zoom · drag to pan · Esc closes</small></div>
 
 <footer class="hud">
   <div class="lvl"><b id="lv">Milky Way</b><span id="fov"></span></div>

@@ -1,6 +1,6 @@
 // Deepfield: scene, camera, smooth log-scale zoom and the render loop.
 import * as THREE from 'three';
-import { P, cl, ease } from './util.js';
+import { P, cl } from './util.js';
 import { makeCatalog } from './catalog.js';
 import { spiral, blob, web as webData, sky as skyData } from './galaxy.js';
 import { planetPixels, cloudsPixels, nebPixels } from './noise.js';
@@ -240,7 +240,8 @@ function buildCraft(o) {
 const solarG = new THREE.Group(); scene.add(solarG);
 const B = belts(), beltM = { asteroids: starMat(dpr * .9, .8), kuiper: starMat(dpr * .9, .7), oort: starMat(dpr * .8, .5) }, beltG = {};
 for (const k of ['asteroids', 'kuiper', 'oort']) { beltG[k] = add(new THREE.Points(toGeo(B[k]), beltM[k]), solarG); }
-const helio = add(new THREE.Mesh(sph, atmoMat('#5f8fff', 1.6, false)), solarG); helio.scale.setScalar(120);
+const helio = add(new THREE.Mesh(sph, atmoMat('#5f8fff', 5, false)), solarG); helio.scale.setScalar(120); // a faint rim, not a filled blue ball
+const helioC = new THREE.Color('#5f8fff');
 // Build every catalogue object (the list is emptied first so addObjects can register each one).
 { const first = objs.splice(0, objs.length); IDX.clear(); addObjects(first); }
 
@@ -287,23 +288,29 @@ const Rf = [0, 0, 0], Ro = [0, 0, 0], sunRel = [0, 0, 0], q = new THREE.Quaterni
 const AX = new THREE.Vector3(1, 0, 0), AY = new THREE.Vector3(0, 1, 0), AZ = new THREE.Vector3(0, 0, 1), dirv = new THREE.Vector3();
 let nearest = null, nearSolid = null, lastDn = 1, hygD = 1e9, hygTick = 0, hygF = [0, 0, 0], upTick = 0, flyTxt = '', flyAt = 0;
 let sf = null, hosts = null, hostSys = [], sky = null;
+// One continuous move (like a zoom-out / zoom-in camera switch): log distance follows a smooth arc that rises above both ends
+// when the target is off-screen, and the position moves in proportion to the current view size, so most of the pan happens
+// while zoomed out and the screen speed stays even. No phase boundaries, so no stop-and-go; smootherstep eases both ends.
+const minLogOf = o => SOLID[o.kind] ? Math.log10(o.r * Math.max(1.3, SOLID[o.kind])) : -10;
+const sstep = k => k * k * k * (k * (k * 6 - 15) + 10);
 function flyTo(o) {
   if (free) setFly(false, true);
-  const a = logD, b = Math.log10(o.s), dist = Math.hypot(o.pos[0] - F[0], o.pos[1] - F[1], o.pos[2] - F[2]), Lp = Math.log10(dist + 1e-30) + .3, up = Lp > Math.max(a, b);
-  fly = { f0: [...F], f1: o.pos, a, b, Lp, up, k: 0, dur: Math.min(7, 1.3 + .17 * (up ? Math.abs(Lp - a) + Math.abs(Lp - b) : Math.abs(b - a))) };
+  const a = logD, b = Math.max(Math.log10(o.s), minLogOf(o)), dist = Math.hypot(o.pos[0] - F[0], o.pos[1] - F[1], o.pos[2] - F[2]);
+  const Lp = Math.log10(dist + 1e-30) + .35, h = Math.max(0, Lp - (a + b) / 2), N = 96, Pr = new Float64Array(N + 1);
+  const L = s => a + (b - a) * s + h * Math.sin(Math.PI * s), mx = Math.max(a, b) + h;
+  for (let i = 1; i <= N; i++) { const s = (i - .5) / N; Pr[i] = Pr[i - 1] + 10 ** (L(s) - mx); } // pan progress ∝ ∫ view size
+  for (let i = 1; i <= N; i++) Pr[i] /= Pr[N] || 1;
+  const travel = Math.abs(b - a) + 2 * h;
+  fly = { f0: [...F], f1: o.pos, L, P: Pr, N, k: 0, dur: Math.min(6.5, 1.4 + .16 * travel) };
   focus = o; A = null;
 }
 function stepFly(dt) {
-  const f = fly; f.k = Math.min(1, f.k + dt / f.dur); const k = f.k, lerp = p => { for (let i = 0; i < 3; i++) F[i] = f.f0[i] + (f.f1[i] - f.f0[i]) * p; };
-  if (f.up) {
-    if (k < .35) { lerp(0); logD = f.a + (f.Lp - f.a) * ease(k / .35); }
-    else if (k < .65) { lerp(ease((k - .35) / .3)); logD = f.Lp; }
-    else { lerp(1); logD = f.Lp + (f.b - f.Lp) * ease((k - .65) / .35); }
-  } else { lerp(f.b < f.a ? ease(Math.min(1, k / .55)) : ease(Math.max(0, (k - .45) / .55))); logD = f.a + (f.b - f.a) * ease(k); }
-  tLogD = logD;
-  if (k >= 1) { F = [...f.f1]; fly = null; UI.onArrive(); }
+  const f = fly; f.k = Math.min(1, f.k + dt / f.dur); const s = sstep(f.k), x = s * f.N, i = Math.min(f.N - 1, x | 0), p = f.P[i] + (f.P[i + 1] - f.P[i]) * (x - i);
+  for (let j = 0; j < 3; j++) F[j] = f.f0[j] + (f.f1[j] - f.f0[j]) * p; // f1 is the target's live position, so a moving target is tracked
+  logD = tLogD = f.L(s);
+  if (f.k >= 1) { F = [...f.f1]; fly = null; UI.onArrive(); }
 }
-const minLog = () => focus && SOLID[focus.kind] ? Math.log10(focus.r * Math.max(1.3, SOLID[focus.kind])) : -10;
+const minLog = () => focus ? minLogOf(focus) : -10;
 function user() { idle = 0; if (fly) { fly = null; tLogD = logD; } UI.stopTour(); }
 
 /* nearest drawable object to a point `e` (eye-relative offsets), by surface distance */
@@ -556,6 +563,11 @@ async function addPost() {
     const ms = Math.min(4, ren.capabilities.maxSamples || 0), rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: ms });
     const c = new EffectComposer(ren, rt);
     c.addPass(new RenderPass(scene, cam));
+    // safety net: a single NaN/Inf pixel from any shader is smeared by the bloom blur into big black squares (the 'flicker'); zero it first
+    c.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+      fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ vec4 c = texture2D(tDiffuse, vUv);'
+        + ' bool ok = c.r == c.r && c.g == c.g && c.b == c.b && c.a == c.a; gl_FragColor = ok ? clamp(c, 0., 6e4) : vec4(0.); }' }));
     // bloom only what is brighter than display white (linear HDR > ~1: the Sun, glints, bright stars); a low threshold bloomed every lit
     // surface and every pile of faint points, which washed out Earth and spread glare over the map
     const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth * rs, innerHeight * rs), .6, .4, .95); c.addPass(bloom); app.bloom = bloom;
@@ -685,7 +697,7 @@ function frame(now) {
     solarG.position.set(sunRel[0] / D, sunRel[1] / D, sunRel[2] / D); solarG.scale.setScalar(AU_ / D); solarG.visible = layers.solar;
     beltM.asteroids.uniforms.uOpacity.value = beltM.kuiper.uniforms.uOpacity.value = cl((logD + 5) / 1, 0, 1) * cl((-.6 - logD) / 1, 0, 1) * .8;
     beltM.oort.uniforms.uOpacity.value = cl((logD + 2.6) / .8, 0, 1) * cl((1.4 - logD) / 1, 0, 1) * .6;
-    helio.visible = logD > -3.4 && logD < -.8;
+    const hf = cl((logD + 3.4) / .5, 0, 1) * cl((-.8 - logD) / .5, 0, 1); helio.visible = hf > 0; helio.material.uniforms.c.value.copy(helioC).multiplyScalar(.35 * hf);
   }
   for (const r of orbits) {
     const px = r.size / D / th * H / 2, on = layers.orbits && layers[r.o.layer] !== false && px > 8 && px < 1e5;

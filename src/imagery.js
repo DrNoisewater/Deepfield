@@ -48,6 +48,12 @@ export async function viewUrl(id) {
 // Highest useful resolution: the original when it is a JPG/PNG that is not huge, else ~large, then smaller sizes.
 // (The asset list rarely has ~large; ~orig is usually the only full-size file.) Size is checked with a HEAD request.
 const MAX_BYTES = 30e6;
+// Full-screen viewer: always the original file (shown as a plain image, so no CORS or size limit applies).
+export async function origUrl(id) {
+  const r = await fetchT(`${API}/asset/${encodeURIComponent(id)}`); if (!r.ok) throw new Error('NASA Image Library ' + r.status);
+  const u = ((await r.json()).collection?.items || []).map(i => i.href.replace(/^http:/, 'https:')).filter(h => /\.(jpe?g|png|tiff?)$/i.test(h));
+  return u.find(h => /~orig\.(jpe?g|png)$/i.test(h)) || u.find(h => /~large\./i.test(h)) || u.find(h => /~medium\./i.test(h)) || null;
+}
 export async function largeUrl(id) {
   const r = await fetchT(`${API}/asset/${encodeURIComponent(id)}`);
   if (!r.ok) throw new Error('NASA Image Library ' + r.status);

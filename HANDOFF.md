@@ -41,6 +41,11 @@ No photo found yet for: LMC, M87, Pleiades, Heart, Trifid, NGC 1365, M27, Eskimo
 Still weak: procedural nebula clouds (e.g. Ring Nebula card/3D) until a telescope photo loads.
 Next for VR: try on Quest 3 and tune (wrist panel angle, drag gain 2.5, stick speeds, point sizes, frame rate with 109k stars); in-VR search/menu; 3D labels.
 
+Round 4 (Dec 8): fly-to is one continuous arc (main.js flyTo: log-distance arc + pan weighted by view size, smootherstep; no phase stops).
+Flicker / black squares = NaN pixels from pow(negative) in shaders, smeared by bloom. Fixed in atmoMat, NaN scrub pass before bloom, pow bases clamped in bodies.js.
+Heliosphere now a faint fading rim. Full-size image viewer (#vw in ui.js): photos load NASA ~orig, planets show the 8K surface map. Attach image removed.
+Helpers this round: Map finder (real maps for Pluto heart, moons, dwarfs), Detail tiler (NASA Trek WMTS zoom tiles for Moon/Mars, src/tiles.js; lumpy small moons).
+
 ## Dead ends
 - Wikimedia Commons thumbnails: only widths 1920/3840 work, and it rate-limits (429) bulk checks.
 - Many GitHub texture mirrors are Git LFS: raw.githubusercontent gives a pointer; media.githubusercontent.com/media/... gives the file.
