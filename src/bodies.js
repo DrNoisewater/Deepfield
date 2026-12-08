@@ -15,6 +15,8 @@ import * as THREE from 'three';
 import { loadMapTier, qualityFor, MAPS } from './maps.js';
 import { eqToScene } from './astro.js';
 import { uTime } from './shaders.js';
+import { TILE_SRC, TileDetail } from './tiles.js';
+import { KM } from './util.js';
 
 const LOGV = '#include <common>\n#include <logdepthbuf_pars_vertex>\n';
 const LOGF = '#include <logdepthbuf_pars_fragment>\n';
@@ -45,7 +47,42 @@ const CFG = {
   titan: { pole: [36.4, 83.4], keep: 1,
     atmo: { top: .09, hR: .02, hM: .018, bR: [1, 2, 5], bM: [52, 32, 12], g: .45, gain: 1.2 } },
 };
-export const hasRealMap = id => !!CFG[id];
+// main.js sets o.realMap = true when this says yes and then calls upgradeBody; for bodies without a real map (everything but CFG) upgradeBody
+// only reshapes small bodies and clears the flag again, so their procedural texture still gets built. Hence: true for every id.
+export const hasRealMap = () => true;
+
+/* ---------- irregular small bodies ---------- */
+// Half-axes in km (a >= b >= c) where known; others get a seeded generic elongation that fades out with size.
+const AXES = { phobos: [13.0, 11.4, 9.1], deimos: [7.5, 6.1, 5.2], hyperion: [180 / 2, 133 / 2, 103 / 2], amalthea: [125 / 2, 73 / 2, 64 / 2], nix: [25, 17.5, 16.5],
+  hydra: [21.5, 16.5, 15], himalia: [60, 40, 35], proteus: [109, 104, 100.5], phoebe: [108.6, 107.7, 101.5] };
+function potato(id, rkm, geo = new THREE.SphereGeometry(1, 96, 48)) {
+  let h = 2166136261; for (const ch of id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  const R = () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) + 0x9e3779b9 | 0), ((h ^ (h >>> 13)) >>> 0) / 4294967296);
+  const small = rkm < 30 ? 1 : rkm < 100 ? .75 : rkm < 200 ? .4 : .2, lump = .16 * small, crN = rkm < 200 ? 7 : 4;
+  let ax = AXES[id];
+  if (!ax) { const e = .34 * small; ax = [1 + e * (.6 + .4 * R()), 1 - e * .25 * R(), 1 - e * (.5 + .5 * R())]; }
+  const gm = Math.cbrt(ax[0] * ax[1] * ax[2]), A = ax.map(x => x / gm);
+  const waves = []; for (let i = 0; i < 6; i++) { const d = new THREE.Vector3(R() - .5, R() - .5, R() - .5).normalize().multiplyScalar(1.2 + 2.6 * R()); waves.push([d, R() * 6.28, (.4 + .6 * R()) / (1 + i * .5)]); }
+  const craters = []; for (let i = 0; i < crN; i++) craters.push([new THREE.Vector3(R() - .5, R() - .5, R() - .5).normalize(), .12 + .3 * R() * R() * 2, .05 + .08 * R()]);
+  const P = geo.attributes.position, v = new THREE.Vector3(), key = new Map();
+  for (let i = 0; i < P.count; i++) {
+    v.fromBufferAttribute(P, i).normalize();
+    let r = 1; for (const [d, ph, a] of waves) r += lump * a * Math.sin(d.dot(v) * 2 + ph) * .5;
+    for (const [c, rho, dep] of craters) { const th = Math.acos(Math.max(-1, Math.min(1, c.dot(v)))) / rho; if (th < 1.4) r += dep * small * ((th < 1 ? -(1 - th * th) : 0) + .3 * Math.exp(-(((th - 1.05) / .15) ** 2))); }
+    P.setXYZ(i, v.x * r * A[0], v.y * r * A[1], v.z * r * A[2]);
+  }
+  geo.computeVertexNormals();
+  // the uv seam and poles duplicate vertices: average their normals so the shading has no crease
+  const N = geo.attributes.normal, k = i => `${Math.round(P.getX(i) * 1e4)},${Math.round(P.getY(i) * 1e4)},${Math.round(P.getZ(i) * 1e4)}`;
+  for (let i = 0; i < P.count; i++) { const q = k(i); let a = key.get(q); if (!a) key.set(q, a = []); a.push(i); }
+  for (const a of key.values()) if (a.length > 1) { v.set(0, 0, 0); for (const i of a) v.x += N.getX(i), v.y += N.getY(i), v.z += N.getZ(i); v.normalize(); for (const i of a) N.setXYZ(i, v.x, v.y, v.z); }
+  geo.computeBoundingSphere(); geo.computeBoundingBox();
+  return geo;
+}
+function reshape(o) {
+  const rkm = o.r / KM; if (!(rkm > 0 && rkm < 300) || o.kind === 'star' || o.kind === 'sun' || !o.mesh?.geometry?.isSphereGeometry) return;
+  o.mesh.geometry = potato(o.id, rkm); o.potato = true;
+}
 
 const poleVec = id => { const [a, d] = CFG[id].pole.map(x => x * PI / 180); return new THREE.Vector3(...eqToScene(Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d))).normalize(); };
 const reg = new Map(); // upgraded bodies, for eclipse shadows
@@ -74,6 +111,21 @@ float occl(vec3 P, vec4 o){
   return smoothstep(o.w - pen, o.w + pen, d);
 }
 vec2 dirUv(vec3 d){ return vec2(fract(atan(d.z, -d.x)/6.2831853), 1. - acos(clamp(d.y,-1.,1.))/3.1415927); }
+#ifdef DETAIL
+uniform sampler2D tDetail; uniform vec4 uDRect; uniform vec2 uDAmt; // rect = (u0, vBottom, du, dv); amt = (strength, base-map lod in the detail texture)
+// Detail layer: keep the base map's colour and low frequencies, add the tile mosaic's high-frequency luminance (ratio to its own blur).
+vec3 detailAlb(vec3 base, vec2 uv, vec2 dx, vec2 dy){
+  if (uDAmt.x <= 0.) return base;
+  vec2 t = vec2(fract(uv.x - uDRect.x)/uDRect.z, (uv.y - uDRect.y)/uDRect.w);
+  vec2 e = min(t, 1. - t); float w = smoothstep(0., .12, min(e.x, e.y));
+  if (w <= 0.) return base;
+  vec4 d = textureGrad(tDetail, t, dx/uDRect.zw, dy/uDRect.zw), b = textureLod(tDetail, t, uDAmt.y + .5);
+  w *= smoothstep(.55, .98, d.a)*uDAmt.x;
+  float ld = lum(d.rgb)/max(d.a, .02), lb = lum(b.rgb)/max(b.a, .02);
+  float k = clamp(ld/max(lb, .003), .3, 3.);
+  return base*mix(1., k, w);
+}
+#endif
 #ifdef RING
 float ringShadow(vec3 P){
   float dl = dot(uL, uAxis); if (abs(dl) < 1e-3) return 1.;
@@ -88,6 +140,9 @@ void main(){
   vec2 dx = dFdx(vUv), dy = dFdy(vUv);
   vec3 N0 = normalize(vNw), V = normalize(uCam - N0);
   vec3 alb = texture2D(tColor, vUv).rgb, N = N0;
+  #ifdef DETAIL
+    alb = detailAlb(alb, vUv, dx, dy);
+  #endif
   #if defined(NORMALMAP) || defined(BUMP)
     vec3 On = normalize(vNo), T = cross(vec3(0.,1.,0.), On); float tl = length(T); T = tl > 1e-4 ? T/tl : vec3(1.,0.,0.);
     vec3 B = cross(On, T), no = On;
@@ -115,7 +170,7 @@ void main(){
   float cover = 0.;
   #ifdef CLOUDS
     vec3 On2 = normalize(vNo), Lo = normalize(transpose(vR)*uL);
-    float b = dot(On2, Lo), h1 = 1. + uCloudH, t = -b + sqrt(b*b + h1*h1 - 1.);
+    float b = dot(On2, Lo), h1 = 1. + uCloudH, t = -b + sqrt(max(b*b + h1*h1 - 1., 0.));
     vec2 cu = dirUv(normalize(On2 + t*Lo)); cu.x += uCloudOff;
     sh *= 1. - .72*smoothstep(.12, .85, textureGrad(tCloud, cu, dx, dy).r);   // cloud shadow, parallax along the sun direction
     cover = smoothstep(.12, .85, textureGrad(tCloud, vec2(vUv.x + uCloudOff, vUv.y), dx, dy).r);
@@ -128,14 +183,14 @@ void main(){
   #ifdef SPEC
     float wm = texture2D(tSpec, vUv).r;
     vec3 Hh = normalize(uL + V); float nh = max(dot(N, Hh), 0.);
-    float sp = pow(nh, 600.)*7. + pow(nh, 70.)*.12, fr = pow(1. - max(dot(N, V), 0.), 5.);
+    float sp = pow(max(nh,0.), 600.)*7. + pow(max(nh,0.), 70.)*.12, fr = pow(1. - max(dot(N, V), 0.), 5.);
     col += (Ls*sp + uSun*vec3(.18,.3,.5)*fr*.25*smoothstep(0., .2, ndlG))*wm*(1. - .9*cover)*smoothstep(0., .08, ndlG);
   #endif
   #ifdef NIGHT
     vec3 nl = texture2D(tNight, vUv).rgb;
     col += nl*uNightGain*(1. - smoothstep(-.14, .06, ndlG))*(1. - .85*cover);
   #endif
-  col *= (1. - uLimb) + uLimb*pow(mu, .55);
+  col *= (1. - uLimb) + uLimb*pow(max(mu,0.), .55);
   gl_FragColor = vec4(col, 1.);
   ${OUT}
 }`;
@@ -162,7 +217,7 @@ void main(){ vP = position*uRa; gl_Position = projectionMatrix*modelViewMatrix*v
 }`;
 const ATMO_F = LOGF + `
 uniform vec3 uL, uSun, uCam, uBR, uBM; uniform float uRa, uHR, uHM, uG, uGain; varying vec3 vP;
-vec2 rs(vec3 o, vec3 d, float r){ float b = dot(o,d), h = b*b - dot(o,o) + r*r; if (h < 0.) return vec2(1e9,-1e9); h = sqrt(h); return vec2(-b-h, -b+h); }
+vec2 rs(vec3 o, vec3 d, float r){ float b = dot(o,d), h = b*b - dot(o,o) + r*r; if (h < 0.) return vec2(1e9,-1e9); h = sqrt(max(h,0.)); return vec2(-b-h, -b+h); }
 void main(){
   #include <logdepthbuf_fragment>
   vec3 ro = uCam, rd = normalize(vP - uCam);
@@ -180,7 +235,7 @@ void main(){
     sR += att*dR; sM += att*dM;
   }
   float mu = dot(rd, uL), g2 = uG*uG;
-  float pr = .0596831*(1. + mu*mu), pm = .119366*(1. - g2)*(1. + mu*mu)/((2. + g2)*pow(1. + g2 - 2.*uG*mu, 1.5));
+  float pr = .0596831*(1. + mu*mu), pm = .119366*(1. - g2)*(1. + mu*mu)/((2. + g2)*pow(max(1. + g2 - 2.*uG*mu, 1e-4), 1.5));
   vec3 col = uSun*uGain*(sR*uBR*pr + sM*uBM*pm)*3.14159;
   vec3 tr = exp(-(uBR*odR + uBM*1.1*odM));
   gl_FragColor = vec4(col, 1. - dot(tr, vec3(.2,.6,.2)));
@@ -199,14 +254,14 @@ uniform vec4 uOcc0; varying vec3 vL, vW;
 void main(){
   #include <logdepthbuf_fragment>
   float u = (length(vL.xz) - uRing.x)/(uRing.y - uRing.x);
-  float lod = max(log2(fwidth(u)*8192.), 0.);
+  float lod = max(log2(max(fwidth(u)*8192., 1e-6)), 0.);
   vec4 t = textureLod(tRing, vec2(u, .5), lod); float a = t.a*smoothstep(0., .01, u)*(1. - smoothstep(.985, 1., u));
   if (a < .003) discard;
   vec3 P = vW, V = normalize(uCam - P);
   float b = dot(P, uL), d = sqrt(max(dot(P,P) - b*b, 0.));
   float sh = b < 0. ? smoothstep(1. - .012, 1. + .012, d) : 1.;                      // planet shadow
   bool same = dot(uL, uAxis)*dot(V, uAxis) > 0.;
-  float light = same ? .95 : .06 + 1.1*pow(1. - a, 3.);                              // unlit side: only thin parts glow
+  float light = same ? .95 : .06 + 1.1*pow(clamp(1. - a, 0., 1.), 3.);                              // unlit side: only thin parts glow
   vec3 col = t.rgb*(uSun*sh*light + uAmb);
   gl_FragColor = vec4(col, a);
   ${OUT}
@@ -231,7 +286,7 @@ void main(){
   vec3 col = base*(1. + (gr - .5)*1.1);
   float lm = 1. - mu;
   col *= max(vec3(1.) - vec3(.42,.58,.78)*lm - vec3(.2,.2,.18)*lm*lm, 0.);
-  col += vec3(.9,.3,.12)*pow(lm, 7.)*.25;
+  col += vec3(.9,.3,.12)*pow(max(lm, 0.), 7.)*.25;
   col = mix(vec3(lum3(col)), col, uSat);
   gl_FragColor = vec4(col*uGain, 1.);
   ${OUT}
@@ -264,6 +319,7 @@ function sharedUniforms(cfg, id) {
     uRing: { value: new THREE.Vector2(...(cfg.ring || [1, 2])) }, uTexel: { value: new THREE.Vector2(1 / 2048, 1 / 1024) },
     uSunAng: { value: .0047 }, uCloudOff: { value: 0 }, uCloudH: { value: .008 }, uBump: { value: cfg.bump || 0 }, uNormScale: { value: 1 },
     uWrap: { value: cfg.wrap || 0 }, uLimb: { value: cfg.limb || 0 }, uNightGain: { value: 1.5 }, uTwi: { value: cfg.twi ? 1 : 0 },
+    tDetail: { value: dummy }, uDRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uDAmt: { value: new THREE.Vector2(0, 0) },
     uTime, uGain: { value: 2.1 }, uSat: { value: 1 },
   };
 }
@@ -273,6 +329,7 @@ const states = new WeakMap();
 export function upgradeBody(o, ctx) {
   try {
     const cfg = CFG[o?.id];
+    if (!cfg && o?.mesh) { o.realMap = false; reshape(o); return; }
     if (!cfg || !o.mesh || states.has(o)) return;
     const S = { o, ctx, cfg, U: sharedUniforms(cfg, o.id), tex: {}, hd: {}, drift: 0, phased: false, mats: [] };
     states.set(o, S); reg.set(o.id, o);
@@ -326,6 +383,7 @@ async function loadSurface(S) {
   else if (cfg.bump) defs.BUMP = 1;
   if (S.tex.clouds) { U.tCloud.value = S.tex.clouds; defs.CLOUDS = 1; }
   if (cfg.airless) defs.AIRLESS = 1;
+  if (TILE_SRC[id] && typeof document !== 'undefined') { defs.DETAIL = 1; S.detail = new TileDetail(id, S.aniso); }
   let ringTex = null;
   if (cfg.ring) {
     const rb = await loadMapTier(id, 'ring', 2048);
@@ -398,7 +456,7 @@ function loadHD(S) {
 }
 
 /* ---------- per frame ---------- */
-const _l = new THREE.Vector3(), _q = new THREE.Vector3(), _e0 = new THREE.Vector3(), _e1 = new THREE.Vector3();
+const _d = new THREE.Vector3(), _l = new THREE.Vector3(), _q = new THREE.Vector3(), _e0 = new THREE.Vector3(), _e1 = new THREE.Vector3();
 function frame(S, dt, c2) {
   const { o, U, cfg } = S, g = o.g, Rw = g.scale.x;
   if (!(Rw > 0) || !c2?.light) return;
@@ -433,6 +491,17 @@ function frame(S, dt, c2) {
     if (m.side !== want) { m.side = want; m.depthTest = !inside; m.needsUpdate = true; }
   }
   if (c2.app_ > 600) loadHD(S);
+  if (S.detail && S.mat) {
+    let r = null;
+    if (c2.app_ > 500 && S.tex.color) {
+      _d.copy(c2.cam.position); o.mesh.worldToLocal(_d); const l = _d.length();
+      if (l > 0) {
+        _d.multiplyScalar(1 / l);
+        r = S.detail.update(((Math.atan2(_d.z, -_d.x) / (2 * PI)) % 1 + 1) % 1, 1 - Math.acos(Math.max(-1, Math.min(1, _d.y))) / PI, c2.app_, sizeOf(S.tex.color)[0]);
+      }
+    } else S.detail.update(0, 0, 0, 1);
+    if (r) { U.tDetail.value = r.tex; U.uDRect.value.set(...r.rect); U.uDAmt.value.set(r.amt, r.lod); } else U.uDAmt.value.x = 0;
+  }
 }
 
 // Longitude of the sub-solar point from the clock so Earth shows the real day/night split on load (spin continues from main.js).

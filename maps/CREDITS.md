@@ -3,3 +3,9 @@
 Planet, Sun, Moon and Milky Way maps are from Solar System Scope (https://www.solarsystemscope.com/textures/),
 licensed CC BY 4.0, based on NASA mission data. `public/maps/` holds 2048 px copies bundled with the app;
 `maps/hd/` holds full-resolution copies streamed at runtime from this repository.
+
+## Added maps (NASA Trek / Wikimedia Commons, public domain)
+Equirectangular, 0 deg longitude at image centre. Pluto and Titan were 0-360 maps and were rolled by half a width to match; Pluto's unseen south is filled with a smooth dark extrapolation.
+- pluto: New Horizons global colour mosaic (NASA/JHUAPL/SwRI), https://commons.wikimedia.org/wiki/File:Pluto_color_mapmosaic.jpg (3840 px thumbnail)
+- ceres (Dawn FC 59 ppd), vesta (Dawn HAMO true colour 74 ppd): NASA/JPL-Caltech/DLR via https://trek.nasa.gov/ceres/ and https://trek.nasa.gov/vesta/
+- titan (Cassini ISS PIA19658), enceladus, dione, rhea, tethys, mimas, iapetus (Cassini ISS / Voyager mosaics): NASA/JPL-Caltech/SSI/USGS/DLR via https://trek.nasa.gov/icy-moons/ and https://trek.nasa.gov/titan/
