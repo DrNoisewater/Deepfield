@@ -27,11 +27,11 @@ const PI = Math.PI;
 // pole = IAU north pole (RA, Dec deg). Atmosphere: top (shell height, radii), hR/hM scale heights, bR/bM per-radius extinction, g Mie asymmetry,
 // gain brightness, tau = vertical optical depth seen by sunlight reaching the surface (reddening at the terminator).
 const CFG = {
-  sun: { pole: [286.13, 63.87], sun: 1 },
+  sun: { pole: [286.13, 63.87], sun: 1, live: 'sun' },
   mercury: { pole: [281.01, 61.41], map: 'mercury', airless: 1, bump: 1.6 },
   venus: { pole: [272.76, 67.16], map: 'venus', wrap: .4, limb: .3,
     atmo: { top: .032, hR: .008, hM: .007, bR: [2.5, 5, 10], bM: [34, 30, 22], g: .65, gain: 1.1 } },
-  earth: { pole: [0, 90], map: 'earth', night: 1, clouds: 1, normal: 1, spec: 1, tau: [.04, .09, .22], twi: 1,
+  earth: { pole: [0, 90], map: 'earth', live: 'earth', night: 1, clouds: 1, normal: 1, spec: 1, tau: [.04, .09, .22], twi: 1,
     atmo: { top: .03, hR: .0042, hM: .0016, bR: [14, 33, 80], bM: [16, 16, 16], g: .76, gain: 1.6 } },
   moon: { pole: [266.86, 65.64], map: 'moon', airless: 1, bump: 1.8 },
   mars: { pole: [317.68, 52.89], map: 'mars', airless: 1, bump: 2.2, tau: [.035, .06, .11],
@@ -136,6 +136,27 @@ function spinTo(S, days) {
   S.o.mesh.rotation.y = Math.atan2(_nm.dot(_e1), _nm.dot(_e0)) - PI;          // u = .5 (lon 0) toward the prime meridian, as in lockMoon
   S.o.spinModel = true; return true;
 }
+// Live imagery on the globe: Earth = yesterday's full-day true-colour satellite map (GIBS, CORS ok everywhere); Sun = the latest SDO/HMI
+// visible-light image on the Earth-facing side (SDO sends no CORS header, so this only works in the desktop app). Loaded once the body is
+// reasonably big on screen; c2.liveOn follows the 'Today's satellite images' layer toggle.
+let liveMod = null;
+function liveStep(S, dt, c2) {
+  const { o, U, cfg } = S; if (!cfg.live || (cfg.sun && !/Electron/.test(navigator.userAgent))) return;
+  const on = c2.liveOn !== false;
+  if (on && !S.liveReq && c2.app_ > (cfg.sun ? 40 : 25) && S.mat) {
+    S.liveReq = true;
+    (liveMod ||= import('./live.js')).then(m => cfg.sun ? m.sunNow('HMIIC', 1024) : m.earthToday({ width: Math.min(8192, S.maxTex || 4096) }))
+      .then(r => r?.blob && texFrom(r.blob, { aniso: S.aniso, repeat: !cfg.sun }))
+      .then(t => { if (t) { S.liveTex = t; U.tLive.value = t; S.liveInfo = true; } })
+      .catch(() => { S.liveReq = false; S.liveRetry = performance.now() + 6e5; }); // retry in 10 min
+  }
+  if (S.liveRetry && performance.now() > S.liveRetry) S.liveRetry = 0;
+  else if (S.liveRetry) S.liveReq = true;
+  const tgt = on && S.liveTex ? 1 : 0; U.uLive.value += (tgt - U.uLive.value) * Math.min(1, dt * 2);
+  if (U.uLive.value < .002) U.uLive.value = 0;
+  if (S.cloud) S.cloud.visible = U.uLive.value < .98; // today's image already has the real clouds
+  if (cfg.sun) { const e = c2.earthPos; if (e) U.uEarthDir.value.set(e.x - o.g.position.x, e.y - o.g.position.y, e.z - o.g.position.z).normalize(); }
+}
 const poleVec = id => { const [a, d] = CFG[id].pole.map(x => x * PI / 180); return new THREE.Vector3(...eqToScene(Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d))).normalize(); };
 const reg = new Map(); // upgraded bodies, for eclipse shadows
 export const addOccluder = o => { if (o?.id) reg.set(o.id, o); };
@@ -152,6 +173,12 @@ uniform sampler2D tColor, tNight, tSpec, tNormal, tCloud, tRing;
 uniform vec3 uL, uSun, uAxis, uTau, uAmb, uCam;
 uniform vec4 uOcc0, uOcc1;
 uniform vec2 uRing, uTexel;
+#ifdef LIVE
+uniform sampler2D tLive; uniform float uLive;
+#define LIVEAMT uLive
+#else
+#define LIVEAMT 0.
+#endif
 uniform float uSunAng, uCloudOff, uCloudH, uBump, uNormScale, uWrap, uLimb, uNightGain, uTwi;
 varying vec2 vUv; varying vec3 vNo, vNw; varying mat3 vR;
 float lum(vec3 c){ return dot(c, vec3(.3,.59,.11)); }
@@ -195,6 +222,13 @@ void main(){
   #ifdef DETAIL
     alb = detailAlb(alb, vUv, dx, dy);
   #endif
+  float liveCov = 0.;
+  #ifdef LIVE
+    if (uLive > 0.) { // today's satellite image (clouds included); no-data / polar-night pixels are black: keep the base map there
+      vec3 lv = texture2D(tLive, vUv).rgb; float ok = smoothstep(.02, .06, max(lv.r, max(lv.g, lv.b)))*uLive;
+      alb = mix(alb, lv, ok); liveCov = smoothstep(.42, .75, dot(lv, vec3(.3,.59,.11)))*ok;
+    }
+  #endif
   #if defined(NORMALMAP) || defined(BUMP)
     vec3 On = normalize(vNo), T = cross(vec3(0.,1.,0.), On); float tl = length(T); T = tl > 1e-4 ? T/tl : vec3(1.,0.,0.);
     vec3 B = cross(On, T), no = On;
@@ -224,9 +258,10 @@ void main(){
     vec3 On2 = normalize(vNo), Lo = normalize(transpose(vR)*uL);
     float b = dot(On2, Lo), h1 = 1. + uCloudH, t = -b + sqrt(max(b*b + h1*h1 - 1., 0.));
     vec2 cu = dirUv(normalize(On2 + t*Lo)); cu.x += uCloudOff;
-    sh *= 1. - .72*smoothstep(.12, .85, textureGrad(tCloud, cu, dx, dy).r);   // cloud shadow, parallax along the sun direction
-    cover = smoothstep(.12, .85, textureGrad(tCloud, vec2(vUv.x + uCloudOff, vUv.y), dx, dy).r);
+    sh *= 1. - .72*smoothstep(.12, .85, textureGrad(tCloud, cu, dx, dy).r)*(1. - LIVEAMT);   // cloud shadow, parallax along the sun direction
+    cover = smoothstep(.12, .85, textureGrad(tCloud, vec2(vUv.x + uCloudOff, vUv.y), dx, dy).r)*(1. - LIVEAMT);
   #endif
+  cover = max(cover, liveCov);
   vec3 sunT = vec3(1.);
   if (uTau.z > 0.) sunT = exp(-uTau/(max(ndlG, 0.) + .04));   // airmass reddening toward the terminator
   vec3 Ls = uSun*sunT*sh;
@@ -321,7 +356,7 @@ void main(){
 
 // Sun: real photosphere map, limb darkening (stronger in blue), animated granulation, HDR so the post bloom catches it.
 const SUN_F = LOGF + `
-uniform sampler2D tColor; uniform float uTime, uGain, uSat; uniform vec3 uCam;
+uniform sampler2D tColor, tLive; uniform float uTime, uGain, uSat, uLive; uniform vec3 uCam, uEarthDir, uAxis;
 varying vec2 vUv; varying vec3 vNo, vNw;
 float h(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7)))*43758.5453); }
 float n3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3. - 2.*f);
@@ -339,6 +374,16 @@ void main(){
   float lm = 1. - mu;
   col *= max(vec3(1.) - vec3(.42,.58,.78)*lm - vec3(.2,.2,.18)*lm*lm, 0.);
   col += vec3(.9,.3,.12)*pow(max(lm, 0.), 7.)*.25;
+  if (uLive > 0.) { // live SDO/HMI image (Earth's view, solar north up, disc radius .9424 of the half-width): its sunspots and faculae
+    vec3 e = normalize(uEarthDir), nn = normalize(uAxis - e*dot(uAxis, e)), rt = cross(nn, e);
+    float me = dot(N, e);
+    if (me > 0.) {
+      vec2 st = vec2(.5) + .5*.9424*vec2(dot(N, rt), dot(N, nn));
+      float ln = lum3(texture2D(tLive, st).rgb), lb = lum3(textureLod(tLive, st, 5.).rgb);
+      float k = clamp(ln/max(lb, .02), .15, 1.6);
+      col *= mix(1., k, uLive*smoothstep(.15, .45, me));
+    }
+  }
   col = mix(vec3(lum3(col)), col, uSat);
   gl_FragColor = vec4(col*uGain, 1.);
   ${OUT}
@@ -371,6 +416,7 @@ function sharedUniforms(cfg, id) {
     uRing: { value: new THREE.Vector2(...(cfg.ring || [1, 2])) }, uTexel: { value: new THREE.Vector2(1 / 2048, 1 / 1024) },
     uSunAng: { value: .0047 }, uCloudOff: { value: 0 }, uCloudH: { value: .008 }, uBump: { value: cfg.bump || 0 }, uNormScale: { value: 1 },
     uWrap: { value: cfg.wrap || 0 }, uLimb: { value: cfg.limb || 0 }, uNightGain: { value: 1.5 }, uTwi: { value: cfg.twi ? 1 : 0 },
+    tLive: { value: dummy }, uLive: { value: 0 }, uEarthDir: { value: v3(1, 0, 0) },
     tDetail: { value: dummy }, uDRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uDAmt: { value: new THREE.Vector2(0, 0) },
     uTime, uGain: { value: 2.1 }, uSat: { value: 1 },
   };
@@ -434,6 +480,7 @@ async function loadSurface(S) {
   if (S.tex.normal) { U.tNormal.value = S.tex.normal; defs.NORMALMAP = 1; }
   else if (cfg.bump) defs.BUMP = 1;
   if (S.tex.clouds) { U.tCloud.value = S.tex.clouds; defs.CLOUDS = 1; }
+  if (cfg.live) defs.LIVE = 1;
   if (cfg.airless) defs.AIRLESS = 1;
   if (TILE_SRC[id] && typeof document !== 'undefined') { defs.DETAIL = 1; S.detail = new TileDetail(id, S.aniso); }
   let ringTex = null;
@@ -518,6 +565,7 @@ function frame(S, dt, c2) {
   U.uCam.value.set((cam.x - gp.x) / Rw, (cam.y - gp.y) / Rw, (cam.z - gp.z) / Rw);
   const li = c2.light, k = (li.intensity ?? 4.2) / PI; U.uSun.value.set(li.color.r * k, li.color.g * k, li.color.b * k);
   if (c2.D) U.uSunAng.value = Math.min(.05, 7.36e-8 / (dl * c2.D)); // Sun radius in ly over its distance in ly
+  liveStep(S, dt, c2);
   if (cfg.sun) { if (S.mat && c2.app_ > 600 && !S.hdStarted && S.q > 2048) { S.hdStarted = true; loadMapTier('sun', 'color', S.q).then(async r => { if (r && r.tier > 2048) { const t = await texFrom(r.blob, { aniso: S.aniso, maxW: S.maxTex }); const old = S.tex.color; S.tex.color = t; U.tColor.value = t; old?.dispose(); } }).catch(() => {}); } return; }
   // eclipses: the two nearest registered bodies within ~100 radii (moons on planets, planets on moons)
   let b0 = null, b1 = null, d0 = 1e30, d1 = 1e30;

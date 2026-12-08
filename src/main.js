@@ -30,7 +30,7 @@ const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(55, 1, 1e-6, 
 const light = new THREE.PointLight(0xfff4e6, 4.2, 0, 0); scene.add(light, new THREE.AmbientLight(0x30304a, .35));
 
 const { objs } = makeCatalog(false);
-const IDX = new Map(objs.map(o => [o.id, o])), byId = id => IDX.get(id);
+const IDX = new Map(objs.map(o => [o.id, o])), byId = id => IDX.get(id), EARTH = byId('earth');
 const KS_ = { planet: 2, moon: 1, sun: 3, star: 2, bh: 3, pulsar: 3, comet: 2, craft: 2, nebula: 3, cluster: 3, galaxy: 4, deep: 4, region: 6 }, BODY_ = { planet: 1, moon: 1, sun: 1, comet: 1, pulsar: 1 };
 // the same post-processing defaults makeCatalog() applies, for objects added at run time
 function defaults(o) {
@@ -43,7 +43,7 @@ function defaults(o) {
 const SPEEDS = [[0, 'Paused'], [1 / 86400, 'Real time'], [1 / 24, '1 hour/s'], [1, '1 day/s'], [30, '1 month/s'], [365.25, '1 year/s'], [36525, '100 years/s']];
 const sim = { t: daysNow(), speed: 1 }; // real time: planets stay put while you look at them
 updateOrbits(objs, byId, sim.t);
-const layers = { solar: true, stars: true, exo: true, compact: true, nebula: true, galaxy: true, craft: true, region: true, orbits: true, labels: true };
+const layers = { live: true, solar: true, stars: true, exo: true, compact: true, nebula: true, galaxy: true, craft: true, region: true, orbits: true, labels: true };
 const app = { objs, byId, sel: null, flyTo, user, drape, undrape, layers, sim, SPEEDS, addObjects, ensureSystem, setFly, pickExtra, ctl: null };
 const add = (m, p) => { p.add(m); return m; };
 const spr = (map, col, att, op = 1) => new THREE.Sprite(new THREE.SpriteMaterial({ map, color: col, sizeAttenuation: att, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -649,7 +649,7 @@ function frame(now) {
       const de = sf_ ? d - (o.r * sf_ + 3.2e-16) : o.kind === 'galaxy' ? Math.max(d - o.r, 5) : Math.max(d - o.r, o.r * .05);
       o.de = de; if (de < nbd) { nbd = de; nb = o; } if (sf_ && de < nsd) { nsd = de; ns = o; }
     }
-    if (o.onFrame) { ctx2.D = D; ctx2.app_ = o.app; ctx2.days = sim.t; o.onFrame(dt, o, ctx2); }
+    if (o.onFrame) { ctx2.D = D; ctx2.app_ = o.app; ctx2.days = sim.t; ctx2.liveOn = layers.live !== false; ctx2.earthPos = EARTH.g?.position; o.onFrame(dt, o, ctx2); }
     if (o.quad && app_ > .5) o.quad.quaternion.copy(cam.quaternion);
     if (o.spin) o.spin.rotation.y += dt * (o.period > .5 ? 6.283 / o.period : 6);
     if (o.tail) { const r = Math.hypot(o.pos[0], o.pos[1], o.pos[2]) / AU_, L = r > 5 ? 0 : 1.8e6 / Math.max(r * r, .3); o.tail.visible = L > 0; if (L) { o.tail.scale.set(L * .15, L, L * .15); _v.set(o.pos[0], o.pos[1], o.pos[2]).normalize(); o.tail.quaternion.setFromUnitVectors(_down, _v); } }

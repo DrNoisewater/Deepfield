@@ -488,7 +488,7 @@ export function initTime(now) {
   $('#ts').onclick = () => { s.speed = s.speed >= app.SPEEDS.length - 1 ? 1 : s.speed + 1; };
   $('#tn').onclick = now;
   // layers
-  const L = [['solar', 'Planets, moons & belts'], ['stars', 'Stars (real catalogue)'], ['exo', 'Exoplanets & host stars'], ['compact', 'Black holes & pulsars'], ['nebula', 'Nebulae & clusters'], ['galaxy', 'Galaxies'], ['craft', 'Spacecraft'], ['orbits', 'Orbit lines'], ['labels', 'Labels']];
+  const L = [['solar', 'Planets, moons & belts'], ['stars', 'Stars (real catalogue)'], ['exo', 'Exoplanets & host stars'], ['compact', 'Black holes & pulsars'], ['nebula', 'Nebulae & clusters'], ['galaxy', 'Galaxies'], ['craft', 'Spacecraft'], ['orbits', 'Orbit lines'], ['labels', 'Labels'], ['live', 'Today’s satellite images']];
   const box = $('#layers');
   box.innerHTML = '<b>Show</b>' + L.map(([k, n]) => `<label><input type="checkbox" data-k="${k}" checked> ${n}</label>`).join('');
   box.onchange = e => { const k = e.target.dataset.k; if (k) app.layers[k] = e.target.checked; };
