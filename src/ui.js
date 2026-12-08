@@ -2,6 +2,7 @@
 import { fmt, rnd, KM } from './util.js';
 import * as LIVE from './live.js';
 import { glowC } from './textures.js';
+import { drawGlobe } from './preview.js';
 import * as IM from './imagery.js';
 import { J2000 } from './astro.js';
 
@@ -261,10 +262,8 @@ export function preview(o) {
   const R = rnd(3); for (let i = 0; i < 260; i++) { x.fillStyle = `rgba(255,255,255,${R() * .6})`; x.fillRect(R() * w, R() * h, 1.4, 1.4); }
   const src = o.photoImg || o.discCanvas || o.cv;
   if (o.photoImg) { const im = o.photoImg, s = Math.max(w / im.width, h / im.height); x.drawImage(im, (w - im.width * s) / 2, (h - im.height * s) / 2, im.width * s, im.height * s); }
-  else if (o.tex && src) {
-    const r = h * .42; x.save(); x.beginPath(); x.arc(w / 2, h / 2, r, 0, 6.283); x.clip(); x.drawImage(src, w / 2 - r * 2, h / 2 - r, r * 4, r * 2);
-    const g = x.createRadialGradient(w / 2 - r * .4, h / 2 - r * .4, r * .2, w / 2, h / 2, r); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.78)'); x.fillStyle = g; x.fillRect(0, 0, w, h); x.restore();
-  } else if (src) {
+  else if ((o.tex || o.kind === 'sun') && drawGlobe(x, o, w, h, () => { if (app.sel === o && !o.photoImg) preview(o); })) { /* lit globe from the real map */ }
+  else if (src && !o.tex) {
     const s = o.discCanvas ? h * 1.15 : h * .98; x.globalCompositeOperation = 'lighter';
     if (o.discCanvas) { x.save(); x.translate(w / 2, h / 2); x.scale(1, Math.max(.25, Math.cos(o.inc || 0))); x.drawImage(src, -s / 2, -s / 2, s, s); x.restore(); }
     else x.drawImage(src, w / 2 - s / 2, h / 2 - s / 2, s, s);
