@@ -295,7 +295,8 @@ export function updateLabels(D, cam, fwd, W, H, v) {
     if (Math.abs(v.x) > 1.02 || Math.abs(v.y) > 1.02) { show(o, false); continue; }
     o.sx = (v.x + 1) / 2 * W; o.sy = (1 - v.y) / 2 * H;
     o.scr = o.kind !== 'region' && (D <= o.vmax * 3 || o.app > 2);
-    if (o === app.sel || (D >= o.vmin && D <= o.vmax)) cand.push(o); else show(o, false);
+    const far = Math.hypot(dx, dy, dz) * D * .5; // true eye distance (ly): far objects don't label nearby views
+    if (o === app.sel || (D >= o.vmin && Math.max(D, far) <= o.vmax)) cand.push(o); else show(o, false);
   }
   cand.sort((a, b) => (b === app.sel) - (a === app.sel) || b.pri - a.pri || b.s - a.s);
   const placed = [];
