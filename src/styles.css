@@ -1,0 +1,75 @@
+/* VOICE: quiet observatory instrument, awe first, data second
+   IDEA: a star atlas you can fly through, one continuous zoom from Earth to the cosmic horizon
+   PICTURE: full-bleed WebGL universe with bloom, particle galaxies, layered nebulae, cosmic web
+   COLOUR and TYPE: near-black violet void, starlight ink, cool blue accent, warm gold for selection; Exo 2 + IBM Plex Sans
+   LAYOUT: canvas fills screen; search on top, scale chips, info panel right (bottom sheet on phone), zoom HUD at bottom */
+:root{color-scheme:dark;--bg:#05040b;--ink:#ebe8f5;--dim:#a39fb8;--acc:#9fd8ff;--gold:#ffc46b;--glass:rgba(16,14,30,.72);--line:rgba(190,180,255,.16)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow:hidden}
+button,input{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#c:active{cursor:grabbing}
+#labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.lb{position:absolute;left:0;top:0;display:none;align-items:center;gap:6px;padding:2px 8px 2px 2px;border:0;background:none;pointer-events:auto;cursor:pointer;white-space:nowrap;font-size:13px;color:var(--ink);text-shadow:0 1px 3px #000,0 0 8px #000}
+.lb i{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--k,#9fd8ff);flex:none}
+.lb:hover span,.lb:focus-visible span{color:var(--gold)}
+.lb.on span{color:var(--gold);font-weight:500}.lb.on i{border-color:var(--gold);box-shadow:0 0 10px var(--gold)}
+.k-planet,.k-moon{--k:#9fd8ff}.k-sun,.k-star,.k-cluster{--k:#ffe2a0}.k-bh{--k:#ff9b5a}.k-nebula{--k:#ff8fc8}.k-galaxy{--k:#c9b6ff}.k-deep{--k:#ffb36b}.k-region{--k:#7fffd4}
+
+.top{position:fixed;top:0;left:0;right:0;display:flex;gap:10px;align-items:center;padding:12px max(2vw,12px);background:linear-gradient(#05040bdd,#05040b00)}
+.brand{font:700 22px/1 "Exo 2",sans-serif;letter-spacing:.02em;white-space:nowrap}
+.brand small{display:block;font:400 12px "IBM Plex Sans";color:var(--dim);letter-spacing:0;margin-top:3px}
+.sw{position:relative;flex:1;max-width:380px;margin-left:auto}
+#q{width:100%;height:44px;border-radius:22px;border:1px solid var(--line);background:var(--glass);backdrop-filter:blur(10px);padding:0 16px;font-size:16px;outline:none}
+#q:focus{border-color:var(--acc)}
+#res{position:absolute;top:50px;left:0;right:0;margin:0;padding:6px;list-style:none;background:#0d0b1cf2;border:1px solid var(--line);border-radius:14px;display:none}
+#res button{width:100%;text-align:left;border:0;background:none;padding:9px 10px;border-radius:8px;cursor:pointer;display:flex;justify-content:space-between;gap:8px}
+#res button:hover,#res button:focus-visible{background:#ffffff12}
+#res em{font-style:normal;color:var(--dim);font-size:13px}
+.btn{height:44px;padding:0 18px;border-radius:22px;border:1px solid var(--line);background:var(--glass);backdrop-filter:blur(10px);cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--acc)}.btn:focus-visible,.chip:focus-visible,.th:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.chips{position:fixed;top:70px;left:0;right:0;display:flex;gap:6px;overflow-x:auto;padding:4px max(2vw,12px);scrollbar-width:none}
+.chip{flex:none;height:34px;padding:0 14px;border-radius:17px;border:1px solid var(--line);background:#0c0a1a99;cursor:pointer;font-size:13px;color:var(--dim)}
+.chip.on{color:#100c00;background:var(--gold);border-color:var(--gold)}
+@media(max-width:600px){.brand small{display:none}.brand{font-size:18px}.btn{padding:0 14px}}
+
+#panel{position:fixed;right:max(2vw,12px);top:120px;width:360px;max-height:calc(100% - 210px);overflow:auto;background:var(--glass);backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:18px;padding:16px 18px 18px;transform:translateX(30px);opacity:0;pointer-events:none;transition:.3s}
+#panel.open{transform:none;opacity:1;pointer-events:auto}
+#panel h2{font:700 26px/1.1 "Exo 2",sans-serif;margin:2px 0 4px}
+.ty{color:var(--acc);font-size:13px}
+.x{position:absolute;right:8px;top:8px;width:40px;height:40px;border:0;background:none;font-size:22px;cursor:pointer;color:var(--dim)}
+#pv{width:100%;aspect-ratio:16/9;border-radius:12px;background:#000;display:block;margin:12px 0 4px}
+.cap{font-size:12px;color:var(--dim);margin:0 0 10px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0 0 12px;font-size:14px}dt{color:var(--dim)}dd{margin:0;text-align:right}
+.sc{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}.sc span{font-size:12px;padding:3px 9px;border-radius:10px;background:#9fd8ff1c;color:var(--acc)}
+#ptxt{margin:0 0 14px}
+.imgs{border-top:1px solid var(--line);padding-top:12px;margin:0 0 14px}
+.ih{display:flex;justify-content:space-between;gap:8px;align-items:baseline;font-size:14px}.ih span{font-size:12px;color:var(--dim);text-align:right}
+.thumbs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px}
+.th{aspect-ratio:1;padding:0;border:2px solid transparent;border-radius:8px;overflow:hidden;background:#000;cursor:pointer}
+.th img{width:100%;height:100%;object-fit:cover;display:block}.th.on{border-color:var(--gold)}.th:hover{border-color:var(--acc)}
+.acts{display:flex;gap:8px;flex-wrap:wrap}.up{display:inline-flex;align-items:center;border-color:#ffc46b66}
+.links{font-size:13px;color:var(--dim);margin:12px 0 0}.links a{color:var(--gold);margin-right:8px;white-space:nowrap}
+@media(max-width:700px){#panel{left:8px;right:8px;width:auto;top:auto;bottom:86px;max-height:50%;transform:translateY(30px)}.thumbs{grid-template-columns:repeat(6,minmax(0,1fr))}}
+
+.hud{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;gap:14px;padding:14px max(2vw,12px) 18px;background:linear-gradient(#05040b00,#05040bdd)}
+.lvl b{font:700 17px "Exo 2",sans-serif;display:block}.lvl span{font-size:13px;color:var(--dim);white-space:nowrap}
+.zm{flex:1;display:flex;align-items:center;gap:8px;max-width:520px;margin-left:auto}
+.zm button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--glass);font-size:20px;cursor:pointer;flex:none}
+#zs{flex:1;accent-color:var(--gold);height:44px}
+@media(max-width:600px){.hud{flex-wrap:wrap;gap:6px}.zm{max-width:none;width:100%}}
+
+#load{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:6px;background:var(--bg);transition:opacity .8s;pointer-events:none}
+#load b{font:700 34px "Exo 2",sans-serif;letter-spacing:.04em}#load span{color:var(--dim)}
+#load.gone{opacity:0}
+
+#layers{position:absolute;top:62px;right:max(2vw,12px);width:250px;padding:12px 14px;background:#0d0b1cf2;border:1px solid var(--line);border-radius:14px;display:grid;gap:2px;z-index:5}
+#layers[hidden]{display:none}#layers b{font-size:13px;color:var(--dim);font-weight:500;margin-bottom:4px}
+#layers label{display:flex;align-items:center;gap:10px;min-height:36px;cursor:pointer;font-size:14px}#layers input{width:18px;height:18px;accent-color:var(--gold)}
+.time{display:flex;align-items:center;gap:6px}
+.time button{height:40px;min-width:40px;border-radius:20px;border:1px solid var(--line);background:var(--glass);cursor:pointer;padding:0 12px;font-size:13px;white-space:nowrap}
+.time button:hover{border-color:var(--acc)}.time button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#td{font:500 13px "IBM Plex Sans";color:var(--ink);min-width:92px;text-align:center;white-space:nowrap}
+@media(max-width:600px){.time{order:3;width:100%;justify-content:space-between}#lay{padding:0 12px}}
