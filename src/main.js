@@ -649,11 +649,11 @@ function frame(now) {
       const de = sf_ ? d - (o.r * sf_ + 3.2e-16) : o.kind === 'galaxy' ? Math.max(d - o.r, 5) : Math.max(d - o.r, o.r * .05);
       o.de = de; if (de < nbd) { nbd = de; nb = o; } if (sf_ && de < nsd) { nsd = de; ns = o; }
     }
-    if (o.onFrame) { ctx2.D = D; ctx2.app_ = o.app; o.onFrame(dt, o, ctx2); }
+    if (o.onFrame) { ctx2.D = D; ctx2.app_ = o.app; ctx2.days = sim.t; o.onFrame(dt, o, ctx2); }
     if (o.quad && app_ > .5) o.quad.quaternion.copy(cam.quaternion);
     if (o.spin) o.spin.rotation.y += dt * (o.period > .5 ? 6.283 / o.period : 6);
     if (o.tail) { const r = Math.hypot(o.pos[0], o.pos[1], o.pos[2]) / AU_, L = r > 5 ? 0 : 1.8e6 / Math.max(r * r, .3); o.tail.visible = L > 0; if (L) { o.tail.scale.set(L * .15, L, L * .15); _v.set(o.pos[0], o.pos[1], o.pos[2]).normalize(); o.tail.quaternion.setFromUnitVectors(_down, _v); } }
-    if (o.mesh && app_ > 1) { o.mesh.rotation.y += dt * (o.kind === 'sun' ? .01 : .04); if (o.cloud) o.cloud.rotation.y += dt * .05; }
+    if (o.mesh && app_ > 1 && !o.spinModel) { o.mesh.rotation.y += dt * (o.kind === 'sun' ? .01 : .04); if (o.cloud) o.cloud.rotation.y += dt * .05; }
     if (o.stars) o.stars.material.uniforms.uOpacity.value = Math.min(cl(app_ / 30, 0, 1), app_ * app_ / 2000) * .9; // same surface-brightness cap as galaxies (400 pts, rh2 ~.02)
     // constant surface brightness: per-point opacity scales with the on-screen half-light area over the point count (~3 overlaps/px), so a small
     // distant galaxy is as bright per pixel as a near one instead of stacking thousands of additive points into a few pixels

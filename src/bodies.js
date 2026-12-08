@@ -119,6 +119,23 @@ function reshape(o) {
   if (SHAPES[o.id]) realShape(o.id).then(g => { if (g && o.mesh) { const old = o.mesh.geometry; o.mesh.geometry = g; o.realShape = true; old.dispose(); } }).catch(() => {});
 }
 
+// IAU WGCCRE rotation models: prime meridian angle W = W0 + Wd * d (deg, d = days from J2000). Bodies listed here are turned to their real
+// orientation every frame from the simulation date (so Earth's day/night matches the clock and follows the time slider).
+const ROT = { mercury: [329.5988, 6.1385108], venus: [160.2, -1.4813688], earth: [190.147, 360.9856235], moon: [38.3213, 13.17635815],
+  mars: [176.63, 350.89198226], jupiter: [284.95, 870.536], saturn: [38.9, 810.7939024], uranus: [203.81, -501.1600928], neptune: [249.978, 541.1397757],
+  pluto: [302.695, 56.3625225], charon: [122.695, 56.3625225], ceres: [170.65, 952.1532], vesta: [285.39, 1617.3329428], io: [200.39, 203.4889538],
+  mimas: [333.46, 381.994555], enceladus: [6.32, 262.7318996], tethys: [8.95, 190.6979085], dione: [357.6, 131.5349316], rhea: [235.16, 79.6900478],
+  iapetus: [355.2, 4.5379572], phoebe: [178.58, 931.639], titan: [189.64, 22.5769768], triton: [296.53, -61.2572637] };
+const ZEQ = new THREE.Vector3(...eqToScene(0, 0, 1)).normalize(), _nq = new THREE.Vector3(), _nm = new THREE.Vector3();
+function spinTo(S, days) {
+  const r = ROT[S.o.id]; if (!r || !S.tilt || !(days === days)) return false;
+  const p = S.U.uAxis.value, W = (r[0] + r[1] * days) * PI / 180;
+  _nq.crossVectors(ZEQ, p).normalize(); _nm.crossVectors(p, _nq);          // node of the body's equator on the J2000 equator, and 90 deg east of it
+  _nm.multiplyScalar(Math.sin(W)).addScaledVector(_nq, Math.cos(W));        // prime meridian direction
+  const q = S.tilt.quaternion; _e0.set(-1, 0, 0).applyQuaternion(q); _e1.set(0, 0, 1).applyQuaternion(q);
+  S.o.mesh.rotation.y = Math.atan2(_nm.dot(_e1), _nm.dot(_e0)) - PI;          // u = .5 (lon 0) toward the prime meridian, as in lockMoon
+  S.o.spinModel = true; return true;
+}
 const poleVec = id => { const [a, d] = CFG[id].pole.map(x => x * PI / 180); return new THREE.Vector3(...eqToScene(Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d))).normalize(); };
 const reg = new Map(); // upgraded bodies, for eclipse shadows
 export const addOccluder = o => { if (o?.id) reg.set(o.id, o); };
@@ -513,9 +530,11 @@ function frame(S, dt, c2) {
     if (!p) { u.set(0, 0, 0, 0); continue; }
     _q.copy(p.g.position).sub(gp).multiplyScalar(1 / Rw); u.set(_q.x, _q.y, _q.z, p.g.scale.x / Rw);
   }
-  if (!S.phased && S.tilt) { S.phased = true; setPhase(S, _l); }
-  if (o.id === 'moon') lockMoon(S, 'earth'); // tidally locked: near side toward Earth
-  else if (S.cfg.lock) lockMoon(S, S.cfg.lock);
+  if (!spinTo(S, c2.days)) { // no rotation model (or no date): old behaviour
+    if (!S.phased && S.tilt) { S.phased = true; setPhase(S, _l); }
+    if (o.id === 'moon') lockMoon(S, 'earth'); // tidally locked: near side toward Earth
+    else if (S.cfg.lock) lockMoon(S, S.cfg.lock);
+  }
   if (S.cloud) {
     S.drift += dt * .004; S.cloud.rotation.y = o.mesh.rotation.y + S.drift; U.uCloudOff.value = -S.drift / (2 * PI);
     if (o.cloud && o.cloud !== S.cloud) o.cloud.visible = false;
