@@ -33,6 +33,7 @@ VR phase, first pass done (Dec 8), untested on a headset: `src/xr.js`.
 - Orbit mode: viewer 1 m from the focus at eye level (pitch ignored for comfort). Free flight: rig at the eye, snap turn, move where the head looks.
 - Render loop is now `ren.setAnimationLoop`; bloom/grade skipped in XR; H/th switch to the headset's values for point sizes and LOD.
 - Passthrough = immersive-ar with clear alpha 0 and the sky hidden. Electron: VR button opens the Pages URL externally (setWindowOpenHandler; all https links now open in the browser).
+Quality (Dec 8): everything at max on all devices (no mobile downgrades); main.js `rs` steps render resolution down only if <30 fps. Info card globe: src/preview.js (lit sphere from real maps).
 Next for VR: try on Quest 3 and tune (wrist panel angle, drag gain 2.5, stick speeds, point sizes, frame rate with 109k stars); in-VR search/menu; 3D labels.
 
 ## Dead ends
