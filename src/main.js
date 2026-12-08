@@ -15,19 +15,21 @@ import { makeStarfield } from './starfield.js';
 import { loadExoplanets, systemObjects, hostPoints } from './exoplanets.js';
 import { makeHosts } from './hosts.js';
 import { KM } from './util.js';
+import { makeXR } from './xr.js';
 
 const $ = s => document.querySelector(s);
 const mobile = Math.min(innerWidth, innerHeight) < 700;
-const dpr = Math.min(devicePixelRatio || 1, mobile ? 1.5 : 2);
+const dpr = Math.min(devicePixelRatio || 1, 3); // full device resolution
+let rs = dpr; // render resolution: starts at full, stepped down only if the device cannot hold 30 fps (see frame)
 
-const ren = new THREE.WebGLRenderer({ canvas: $('#c'), antialias: !mobile, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
-ren.setPixelRatio(dpr);
+const ren = new THREE.WebGLRenderer({ canvas: $('#c'), antialias: true, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
+ren.setPixelRatio(rs);
 ren.toneMapping = THREE.ACESFilmicToneMapping; ren.toneMappingExposure = 1.1;
 const maxAniso = ren.capabilities.getMaxAnisotropy();
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(55, 1, 1e-6, 1e16);
 const light = new THREE.PointLight(0xfff4e6, 4.2, 0, 0); scene.add(light, new THREE.AmbientLight(0x30304a, .35));
 
-const { objs } = makeCatalog(mobile);
+const { objs } = makeCatalog(false);
 const IDX = new Map(objs.map(o => [o.id, o])), byId = id => IDX.get(id);
 const KS_ = { planet: 2, moon: 1, sun: 3, star: 2, bh: 3, pulsar: 3, comet: 2, craft: 2, nebula: 3, cluster: 3, galaxy: 4, deep: 4, region: 6 }, BODY_ = { planet: 1, moon: 1, sun: 1, comet: 1, pulsar: 1 };
 // the same post-processing defaults makeCatalog() applies, for objects added at run time
@@ -47,7 +49,7 @@ const add = (m, p) => { p.add(m); return m; };
 const spr = (map, col, att, op = 1) => new THREE.Sprite(new THREE.SpriteMaterial({ map, color: col, sizeAttenuation: att, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false }));
 const toGeo = d => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(d.p, 3)); g.setAttribute('acol', new THREE.BufferAttribute(d.c, 3)); g.setAttribute('size', new THREE.BufferAttribute(d.s, 1)); return g; };
 const dotT = TX.tex(TX.dotC), glowT = TX.tex(TX.glowC), flareT = TX.tex(TX.flareC);
-const sph = new THREE.SphereGeometry(1, 128, 64);
+const sph = new THREE.SphereGeometry(1, 256, 128);
 const AU_ = 1.581e-5;
 const ATMO = { earth: '#5aa6ff', venus: '#ffd9a0', neptune: '#7fc6ff', uranus: '#a8f0ff', mars: '#ff9a70' };
 
@@ -64,19 +66,19 @@ function job(key, kind, spec, w, cb) { const r = { job: kind, spec, w, cb }; if 
 function upgrade(o) {
   if (o.tex && !o.realMap) {
     const big = ['earth', 'jupiter', 'saturn'].includes(o.id);
-    job(o.id, 'planet', { id: o.id, tex: o.tex }, mobile ? 1024 : big ? 2048 : 1024, c => {
+    job(o.id, 'planet', { id: o.id, tex: o.tex }, big ? 4096 : 2048, c => {
       if (o.id === 'jupiter') TX.jupiterSpot(c);
       o.cv = c; const m = o.mesh.material, t = TX.tex(c); t.anisotropy = maxAniso; m.map.dispose(); m.map = t;
       if (o.tex[1] === 'rock' && !o.glowy) { m.bumpMap = t; m.bumpScale = 2; }
       if (o.glowy) { m.emissiveMap = t; }
       m.needsUpdate = true; if (app.sel === o) UI.preview(o);
     });
-    if (o.id === 'earth') job('clouds', 'clouds', null, mobile ? 1024 : 2048, c => {
+    if (o.id === 'earth') job('clouds', 'clouds', null, 4096, c => {
       o.cloud = add(new THREE.Mesh(sph, new THREE.MeshStandardMaterial({ map: TX.tex(c), transparent: true, depthWrite: false, roughness: 1 })), o.g);
       o.cloud.scale.setScalar(1.012); o.cloud.rotation.z = .35;
     });
   }
-  if (o.neb) job(o.id, 'neb', { cl: o.cl }, mobile ? 512 : 1024, c => {
+  if (o.neb) job(o.id, 'neb', { cl: o.cl }, 2048, c => {
     TX.nebStars(c, o.cl[0]); o.cv = c; const t = TX.tex(c); t.anisotropy = maxAniso;
     o.neb.forEach(s => { s.material.map = t; s.material.needsUpdate = true; }); if (app.sel === o) UI.preview(o);
   });
@@ -129,14 +131,14 @@ function buildObj(o) {
       m.rotation.x = -P / 2 + .45;
     }
     // photoreal hook: real maps, atmosphere and clouds supplied by bodies.js
-    if (Bodies.hasRealMap(o.id)) { o.realMap = true; Bodies.upgradeBody(o, { THREE, renderer: ren, maxAniso, mobile, light }); }
+    if (Bodies.hasRealMap(o.id)) { o.realMap = true; Bodies.upgradeBody(o, { THREE, renderer: ren, maxAniso, mobile: false, light }); }
   }
   if (o.kind === 'sun' || o.kind === 'star') {
     // A real sphere with boiling granulation tinted by surface temperature; giants get bigger convection cells.
     const c = bb(o.T), giant = o.r > 10 * 696000 * 1.057e-13;
     o.mesh = add(new THREE.Mesh(sph, o.kind === 'sun' ? sunMat() : sunMat(c.map(v => .55 + v * .45), [c[0], c[1] * .55, c[2] * .35], giant ? 2.4 : 5, giant ? 2.2 : 3)), o.g);
     o.mesh.scale.setScalar(1.0003);
-    if (o.kind === 'sun' && Bodies.hasRealMap(o.id)) { o.realMap = true; Bodies.upgradeBody(o, { THREE, renderer: ren, maxAniso, mobile, light }); }
+    if (o.kind === 'sun' && Bodies.hasRealMap(o.id)) { o.realMap = true; Bodies.upgradeBody(o, { THREE, renderer: ren, maxAniso, mobile: false, light }); }
     add(spr(glowT, o.col || '#ffd27a', true, .85), o.g).scale.set(6, 6, 1);
     add(spr(glowT, o.col || '#ff8a3a', true, .3), o.g).scale.set(20, 20, 1);
     fs = o.kind === 'sun' ? .06 : .04; gt = flareT; gc = o.col || '#ffe2a0';
@@ -255,13 +257,13 @@ function buildWeb() {
 /* the night sky as seen from the Sun */
 const skyG = new THREE.Group(); scene.add(skyG);
 const skyM = starMat(dpr, .8); skyM.depthTest = false;
-{ const pts = new THREE.Points(toGeo(skyData(mobile ? 14000 : 26000)), skyM); pts.renderOrder = -1; skyG.add(pts); }
+{ const pts = new THREE.Points(toGeo(skyData(26000)), skyM); pts.renderOrder = -1; skyG.add(pts); }
 
 /* real photos draped onto objects */
 const DR = { nebula: 2.6, deep: 2.4, galaxy: 2.3, cluster: 2.2 };
 function drape(o, im) {
   const s = DR[o.kind]; if (!s) return;
-  const c = TX.feather(im, mobile ? 2048 : 4096), t = TX.tex(c); t.anisotropy = maxAniso;
+  const c = TX.feather(im, 4096), t = TX.tex(c); t.anisotropy = maxAniso;
   undrape(o);
   o.photo = add(spr(t, '#ffffff', true, 1), o.g); const a = c.width / c.height;
   o.photo.scale.set(a >= 1 ? s : s * a, a >= 1 ? s / a : s, 1);
@@ -332,6 +334,30 @@ function setFly(on, quiet) {
 }
 
 UI.init(app); uiReady = true;
+/* ---------- VR / passthrough (WebXR) ---------- */
+const xrS = makeXR({ ren, scene, cam, app }); let xin = null;
+app.vrSelect = o => { user(); UI.select(o, true); };
+app.onXR = on => {
+  idle = 0;
+  if (on) xrS.st.freeYaw = yaw;
+  else { cam.fov = 55; th = TH0; size(); }
+};
+// headset input -> the same knobs as mouse and keyboard
+function applyXR(dt) {
+  const x = xin = xrS.update(dt, 10 ** logD); if (!x) return;
+  if (x.any) { idle = 0; if (!free && (x.drag.lengthSq() || x.scale !== 1 || x.L.x || x.L.y || x.R.x || x.R.y)) user(); }
+  if (x.btn.RB || x.btn.LB) { if (!free) xrS.st.freeYaw = yaw; setFly(!free); }
+  if (x.btn.RA) $('#tour').click();
+  if (x.btn.LA) { user(); UI.select(byId('earth'), true); }
+  if (free) {
+    const D = 10 ** logD; FL[0] -= x.drag.x * D; FL[1] -= x.drag.y * D; FL[2] -= x.drag.z * D; // grab and pull yourself through space
+    if (x.scale !== 1) spdMul = cl(spdMul * x.scale, 1e-3, 1e6);
+    xrS.snap(x.R.x);
+  } else {
+    yaw -= x.dragX * 2.5 + (x.L.x + x.R.x) * dt * 1.2;
+    tLogD += (x.L.y + x.R.y) * dt * 1.5 - Math.log10(x.scale);
+  }
+}
 UI.initTime(() => { sim.t = daysNow(); });
 
 /* ---------- input ---------- */
@@ -404,6 +430,7 @@ function readInput(dt) {
   inp.z = K('KeyW') + K('ArrowUp') - K('KeyS') - K('ArrowDown') - joy.y + touch.z;
   inp.y = K('Space') - K('KeyC') + touch.y; inp.roll = K('KeyE') - K('KeyQ');
   boost = keys.has('ShiftLeft') || keys.has('ShiftRight') || touch.boost;
+  if (xrS.on && xin) { inp.x += xin.L.x; inp.z -= xin.L.y; inp.y -= xin.R.y; if (xin.boost) boost = true; }
   const gp = navigator.getGamepads?.()[0];
   if (gp) {
     const dz = v => Math.abs(v) < .12 ? 0 : v, ax = gp.axes;
@@ -420,7 +447,7 @@ function readInput(dt) {
 function stepFree(dt) {
   readInput(dt);
   const sp = Math.max(lastDn, 1e-16) * .75 * spdMul * (boost ? 6 : 1);
-  dirv.set(inp.x, inp.y, -inp.z); const m = dirv.length(); if (m > 1) dirv.multiplyScalar(1 / m); dirv.applyQuaternion(q);
+  dirv.set(inp.x, inp.y, -inp.z); const m = dirv.length(); if (m > 1) dirv.multiplyScalar(1 / m); dirv.applyQuaternion(xrS.on ? cam.quaternion : q); // in a headset, move where you look
   const k = Math.min(1, dt * 7);
   for (let i = 0; i < 3; i++) vel[i] += (dirv.getComponent(i) * sp - vel[i]) * k;
   let mx = vel[0] * dt, my = vel[1] * dt, mz = vel[2] * dt;
@@ -528,7 +555,7 @@ async function addPost() {
     c.addPass(new RenderPass(scene, cam));
     // bloom only what is brighter than display white (linear HDR > ~1: the Sun, glints, bright stars); a low threshold bloomed every lit
     // surface and every pile of faint points, which washed out Earth and spread glare over the map
-    const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), .6, .4, .95); c.addPass(bloom); app.bloom = bloom;
+    const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .6, .4, .95); c.addPass(bloom); app.bloom = bloom;
     c.addPass(new OutputPass());
     grade = new ShaderPass(GradeShader); c.addPass(grade);
     comp = c; size();
@@ -536,25 +563,36 @@ async function addPost() {
 }
 function size() {
   W = innerWidth; H = innerHeight; ren.setSize(W, H, false);
-  if (comp) { comp.setPixelRatio(dpr); comp.setSize(W, H); }
-  if (grade) grade.uniforms.uRes.value.set(W * dpr, H * dpr);
+  ren.setPixelRatio(rs);
+  if (comp) { comp.setPixelRatio(rs); comp.setSize(W, H); }
+  if (grade) grade.uniforms.uRes.value.set(W * rs, H * rs);
   cam.aspect = W / H; cam.updateProjectionMatrix();
 }
 addEventListener('resize', size); size();
 
 /* ---------- frame ---------- */
-const v = new THREE.Vector3(), fwd = new THREE.Vector3(), th = Math.tan(55 * P / 360), _v = new THREE.Vector3(), _down = new THREE.Vector3(0, -1, 0);
+const TH0 = Math.tan(55 * P / 360); let th = TH0;
+const v = new THREE.Vector3(), fwd = new THREE.Vector3(), _v = new THREE.Vector3(), _down = new THREE.Vector3(0, -1, 0);
 const ctx2 = { cam, light, D: 1, app_: 0 };
+const perf = { t: 0, n: 0, since: performance.now() };
 function frame(now) {
-  const dt = Math.min(.05, (now - last) / 1000); last = now; idle += dt; uTime.value = now / 1000;
+  const raw = (now - last) / 1000, dt = Math.min(.05, raw); last = now;
+  if (!xrS.on && raw < .5 && now - perf.since > 6000) { // after loading settles: if the last 2 s averaged under 30 fps, drop resolution a step
+    perf.t += raw; perf.n++;
+    if (perf.t > 2) { if (perf.n / perf.t < 30 && rs > 1) { rs = Math.max(1, rs - .5); size(); perf.since = now; } perf.t = perf.n = 0; }
+  } idle += dt; uTime.value = now / 1000;
   sim.t += SPEEDS[sim.speed][0] * dt; updateOrbits(objs, byId, sim.t);
+  if (xrS.on) { applyXR(dt); H = xrS.st.H; th = xrS.st.th; }
   if (free) {
     stepFree(dt); tLogD = cl(Math.log10(Math.max(lastDn, 1e-17) * 3), -16.5, 11.3); logD += (tLogD - logD) * Math.min(1, dt * 5);
   } else if (fly) stepFly(dt);
   else { if (focus) { A = focus; FL[0] = FL[1] = FL[2] = 0; } tLogD = cl(tLogD, minLog(), 11.3); logD += (tLogD - logD) * Math.min(1, dt * 7); }
-  if (idle > 6 && !fly && !free) yaw += dt * .025;
+  if (idle > 6 && !fly && !free && !xrS.on) yaw += dt * .025;
   const D = 10 ** logD;
-  if (free) { cam.position.set(0, 0, 0); cam.quaternion.copy(q); cam.updateMatrixWorld(); }
+  if (xrS.on) { // the headset owns the camera pose; place the viewer: orbiting 1 m from the focus at eye level, or at the eye when flying
+    if (free) xrS.place(0, 0, 0, xrS.st.freeYaw); else xrS.place(Math.sin(yaw), 0, Math.cos(yaw), yaw);
+    cam.updateMatrixWorld();
+  } else if (free) { cam.position.set(0, 0, 0); cam.quaternion.copy(q); cam.updateMatrixWorld(); }
   else { cam.position.set(Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(); }
   cam.getWorldDirection(fwd);
   // exact offsets from each object's parent (local orbit), then the reference point for this frame
@@ -627,6 +665,7 @@ function frame(now) {
   }
   skyG.position.copy(cam.position); const sop = cl(1 - (logD - 3) / 1.4, 0, 1) * (sf ? .3 : 1); skyM.uniforms.uOpacity.value = sop * .85; skyG.visible = sop > 0 && !sky && layers.stars !== false;
   if (sky) sky.update(logD, cam);
+  if (xrS.ar) { skyG.visible = false; if (sky) sky.mesh.visible = false; } // passthrough: the room is the backdrop
   if (sf) { sf.points.visible = layers.stars !== false; sf.update(F, D, cam, H, th); }
   if (hosts) { hosts.points.visible = layers.exo !== false; hosts.update(F, D, cam, logD); }
   { // belts and heliosphere
@@ -643,14 +682,13 @@ function frame(now) {
   }
   if (heavy.length) { heavy.sort((a, b) => (b.app || 0) - (a.app || 0)); buildHeavy(heavy.shift()); }
   for (const o of objs) if (!o.hd && (o.tex || o.neb) && o.app > (o.tex ? 5 : 14)) { o.hd = 1; upgrade(o); break; }
-  if (labelsOn) UI.updateLabels(D, cam, fwd, W, H, v); else UI.hideLabels();
+  if (labelsOn && !xrS.on) UI.updateLabels(D, cam, fwd, W, H, v); else UI.hideLabels();
   UI.updateHud(logD, D, th, cam.aspect, zDrag);
   UI.updateTime(sim);
   if (grade) grade.uniforms.uTime.value = now / 1000;
-  if (comp) comp.render(); else ren.render(scene, cam);
-  requestAnimationFrame(frame);
+  if (comp && !xrS.on) comp.render(); else ren.render(scene, cam); // no bloom/grade in a headset
 }
 $('#load').classList.add('gone');
-requestAnimationFrame(frame);
+ren.setAnimationLoop(frame);
 setTimeout(addPost, 300);
 setTimeout(loadLayers, 50);

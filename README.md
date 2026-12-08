@@ -32,6 +32,14 @@ npm run dist     # builds a Windows installer into release/
 - **Deep sky:** nebulae, galaxies, deep fields, the cosmic web and the cosmic microwave background.
 - **Interaction:** tap anything in 3D, toggle layers, follow a moving object, take the guided tour.
 
+## VR and passthrough (Meta Quest 3, PC headsets)
+Open the web version in Quest Browser (or Chrome/Edge on a PC with a headset) and press **VR** or **Passthrough** in the top bar.
+- Trigger, or a quick pinch with hand tracking: fly to what the laser points at (its name floats at the end of the beam).
+- Grip (or pinch and hold) and drag: turn the view; in free flight, pull yourself through space. Both hands: scale the universe.
+- Sticks: zoom and orbit; in free flight the left stick moves where you look, right stick up/down and snap turn, stick click boosts.
+- B / Y: free flight on/off. A: tour. X: back to Earth. The left wrist shows the selected object.
+The desktop app's VR button opens the web version in your browser.
+
 ## Real telescope images
 
 - **Desktop app and `npm run dev`:** each object's panel searches the NASA Image Library (JWST, Hubble, Chandra and more). Tap a thumbnail to place it on the object in 3D. Nebulae, galaxies and deep fields also pick up their top image automatically as you approach them. Choices are cached on your device.
