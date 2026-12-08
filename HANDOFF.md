@@ -1,0 +1,36 @@
+# Handoff notes
+
+## Goal (Dec 2026)
+Turn Deepfield into a universe sandbox: free flight, zoom anywhere, highest-quality and live images, every planet/star/black hole available.
+
+User's framing: "Google Earth, but for space". So: search-first, smooth fly-to anywhere, imagery that sharpens as you zoom in (tiled detail where sources allow, e.g. GIBS tiles for Earth), layer toggles, info cards.
+
+Graphics goal: photorealistic. Real surface maps + normal/bump maps, physically based atmosphere scattering (Rayleigh/Mie) with sunsets on the limb, Earth night lights / ocean glint / cloud shadows, ring shadows and eclipse shadows, limb-darkened Sun with real SDO detail, HDR + filmic tonemapping, star glare, real Milky Way sky panorama (Gaia/ESO) as backdrop near the Sun.
+
+VR (next phase, after Phase 2; target headset: Meta Quest 3, Quest Browser, 90 Hz, hand tracking + Touch Plus controllers, passthrough option): fully immersive WebXR mode via Three.js. Google-Earth-VR-style controls: grab-and-drag the universe, two-hand pinch to scale (planet surface to cosmic web), thumbstick fly with comfort vignette, laser-pointer select, wrist/hand menu with search, hand tracking. Runs in the browser build (Quest Browser; Chrome/Edge on PC with a headset). Electron's WebXR support is unreliable, so the desktop app would open the browser version for VR. Bloom post-processing must be off in XR.
+
+## Plan
+Phase 1 (parallel, separate files):
+- Star mapper: HYG v4.1 (~120k stars) -> `public/data/stars.bin`, `src/starfield.js`
+- Exoplanet loader: NASA Exoplanet Archive -> `public/data/exoplanets.json`, `src/exoplanets.js`
+- Image finder: real surface maps (`src/maps.js`), live feeds (`src/live.js`: GIBS Earth today, EPIC, SDO Sun, APOD)
+- Catalog filler: more moons, minor bodies, craft, stars, black holes, pulsars, all Messier, Local Group, clusters
+
+Phase 2 (one integrator, owns main.js/ui.js/index.html/styles.css): free-flight mode, wire in starfield, exoplanets on demand, real maps, live-image panel.
+
+## Decisions
+- Repo root holds the app; releases on every push to main (version = major.minor + run number); Pages deploys web build.
+- Data files fetched with relative URLs (`./data/...`) so Vite, Pages and Electron all work.
+- N-body physics sandbox (spawning/colliding bodies) not in this batch.
+
+## Status
+Phase 1 done (stars 109k, exoplanets 4840 systems, catalogue 440 objects, live.js feeds).
+Real maps: Solar System Scope CC BY 4.0, 2K bundled in public/maps, full-res in maps/hd streamed from raw.githubusercontent (works once on main).
+Phase 2 done: free flight (F), search-first UI, starfield + exoplanets on demand (src/hosts.js, addObjects/removeObjects), photoreal bodies + Milky Way sky, live panel + APOD. Debug: window.deepfield.
+Open issue: bright glare around the Sun at Milky Way view (new) + square glow artifacts (pre-existing; maybe SwiftShader-only). Glare fixer (Opus) investigating.
+Next: VR phase (Quest 3).
+
+## Dead ends
+- Wikimedia Commons thumbnails: only widths 1920/3840 work, and it rate-limits (429) bulk checks.
+- Many GitHub texture mirrors are Git LFS: raw.githubusercontent gives a pointer; media.githubusercontent.com/media/... gives the file.
+- api.nasa.gov (APOD) unreachable from the sandbox; untested.

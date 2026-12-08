@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deepfield Universe Map</title>
+<meta name="claude:search" content="Deepfield is an interactive 3D map of the known universe. You zoom smoothly from planets in the Solar System out through nearby stars, nebulae, the Milky Way, the Local Group and the cosmic web to the edge of the observable universe, and tap any planet, moon, star, black hole or galaxy to fly to it, run time forward to watch orbits, read about their JWST and Hubble observations and place real telescope photos on them. It looks like a cinematic dark space simulator with bloom, glowing particle galaxies and layered nebulae, similar to Universe Sandbox or a Google Earth for space.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@500;700&family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./src/styles.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head><body>
+<canvas id="c" aria-label="3D universe map"></canvas>
+<div id="labels"></div>
+
+<header class="top">
+  <div class="brand">Deepfield<small>Map of the known universe</small></div>
+  <div class="sw"><input id="q" type="search" placeholder="Search planets, stars, exoplanets, galaxies…  ( / )" autocomplete="off" aria-label="Search" role="combobox" aria-controls="res" aria-expanded="true"><ul id="res" role="listbox"></ul></div>
+  <button class="btn" id="fly" aria-pressed="false" title="Free flight (F)">Fly</button><button class="btn" id="lay" aria-haspopup="true" aria-expanded="false">Layers</button><button class="btn" id="tour">Tour</button><button class="btn" id="apod" title="Astronomy Picture of the Day">APOD</button>
+  <div id="layers" hidden></div>
+</header>
+<nav class="chips" id="chips" aria-label="Scale"></nav>
+
+<aside id="panel" aria-live="polite">
+  <button class="x" id="px" aria-label="Close">×</button>
+  <div class="ty" id="pty"></div><h2 id="pn"></h2>
+  <canvas id="pv" width="960" height="540"></canvas>
+  <p class="cap" id="pcap"></p>
+  <dl id="pdl"></dl>
+  <div class="sc" id="psc"></div>
+  <p id="ptxt"></p>
+  <section class="imgs"><div class="ih"><b>Telescope images</b><span id="pist"></span></div><div class="thumbs" id="pth"></div></section>
+  <section class="imgs" id="plive" hidden><div class="ih"><b>Live</b><span id="plst"></span></div><div class="lv" id="plb"></div>
+    <figure id="plf" hidden><img id="pli" alt=""><figcaption id="plc"></figcaption></figure></section>
+  <div class="acts"><button class="btn" id="pfly">Fly here</button><label class="btn up" tabindex="0">Attach image<input type="file" accept="image/jpeg,image/png,image/webp" id="pf" hidden></label><button class="btn" id="prm" hidden>Remove image</button></div>
+  <p class="links">Browse: <a id="plink" target="_blank" rel="noopener">NASA ↗</a> <a id="plink2" target="_blank" rel="noopener">ESA/Webb ↗</a> <a id="plink3" target="_blank" rel="noopener">ESA/Hubble ↗</a></p>
+</aside>
+
+<footer class="hud">
+  <div class="lvl"><b id="lv">Milky Way</b><span id="fov"></span></div>
+  <div class="time"><button id="tp" aria-label="Pause time">❚❚</button><button id="ts" class="spd" title="Change time speed">1 day/s</button><span id="td"></span><button id="tn" class="spd" title="Jump to today">Now</button></div>
+  <div class="zm"><button id="zo" aria-label="Zoom out">−</button><input id="zs" type="range" min="-16" max="11.3" step="0.01" aria-label="Zoom scale"><button id="zi" aria-label="Zoom in">+</button></div>
+</footer>
+<div id="fh" hidden><div><b>Free flight</b> <span id="fs"></span></div><div><span id="fa"></span> <small id="fm"></small></div>
+  <small class="hint">W A S D / arrows move · Space / C up, down · Q E roll · drag to look (double-click: mouse look) · scroll = speed · Shift boost · F exit</small></div>
+<div id="joy" aria-label="Move"><i id="joyk"></i></div>
+<div id="fbtns"><button id="fup" aria-label="Up">▲</button><button id="fdn" aria-label="Down">▼</button><button id="fbo">Boost</button></div>
+<div id="apodv" hidden role="dialog" aria-label="Astronomy Picture of the Day"><div class="card"><button class="x" id="apodx" aria-label="Close">×</button>
+  <div class="ty">Astronomy Picture of the Day</div><h2 id="apodt"></h2><p class="cap" id="apods"></p><img id="apodi" alt="" hidden><p class="cap" id="apodc"></p><p id="apodx2"></p><a id="apodl" target="_blank" rel="noopener" hidden></a></div></div>
+<div id="load"><b>Deepfield</b><span>Charting the universe…</span></div>
+<script type="module" src="./src/main.js"></script>
+</body></html>
