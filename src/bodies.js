@@ -44,6 +44,20 @@ const CFG = {
     atmo: { top: .05, hR: .014, hM: .004, bR: [.8, 4, 10], bM: [2, 3, 4], g: .5, gain: .7 } },
   neptune: { pole: [299.36, 43.46], map: 'neptune', wrap: .1, limb: .55,
     atmo: { top: .05, hR: .014, hM: .004, bR: [.6, 3.5, 13], bM: [2, 3, 5], g: .5, gain: .8 } },
+  // real maps (Map finder round): IAU pole RA/Dec; lock = tidally locked, prime meridian (u = .5) toward this body
+  pluto: { pole: [132.993, -6.163], map: 'pluto', airless: 1, bump: 1.2, lock: 'charon' },
+  charon: { pole: [132.993, -6.163], map: 'charon', airless: 1, bump: 1.4, lock: 'pluto' },
+  ceres: { pole: [291.418, 66.764], map: 'ceres', airless: 1, bump: 1.8 },
+  vesta: { pole: [309.031, 42.235], map: 'vesta', airless: 1, bump: 1.6 },
+  io: { pole: [268.05, 64.5], map: 'io', airless: 1, bump: 1, lock: 'jupiter' },
+  mimas: { pole: [40.66, 83.52], map: 'mimas', airless: 1, bump: 1.8, lock: 'saturn' },
+  enceladus: { pole: [40.66, 83.52], map: 'enceladus', airless: 1, bump: 1.4, lock: 'saturn' },
+  tethys: { pole: [40.66, 83.52], map: 'tethys', airless: 1, bump: 1.6, lock: 'saturn' },
+  dione: { pole: [40.66, 83.52], map: 'dione', airless: 1, bump: 1.6, lock: 'saturn' },
+  rhea: { pole: [40.38, 83.55], map: 'rhea', airless: 1, bump: 1.6, lock: 'saturn' },
+  iapetus: { pole: [318.16, 75.03], map: 'iapetus', airless: 1, bump: 1.6, lock: 'saturn' },
+  phoebe: { pole: [356.9, 77.8], map: 'phoebe', airless: 1, bump: 1.6 },
+  triton: { pole: [299.36, 41.17], map: 'triton', airless: 1, bump: 1.2, lock: 'neptune' },
   titan: { pole: [36.4, 83.4], keep: 1,
     atmo: { top: .09, hR: .02, hM: .018, bR: [1, 2, 5], bM: [52, 32, 12], g: .45, gain: 1.2 } },
 };
@@ -71,6 +85,10 @@ function potato(id, rkm, geo = new THREE.SphereGeometry(1, 96, 48)) {
     for (const [c, rho, dep] of craters) { const th = Math.acos(Math.max(-1, Math.min(1, c.dot(v)))) / rho; if (th < 1.4) r += dep * small * ((th < 1 ? -(1 - th * th) : 0) + .3 * Math.exp(-(((th - 1.05) / .15) ** 2))); }
     P.setXYZ(i, v.x * r * A[0], v.y * r * A[1], v.z * r * A[2]);
   }
+  return seamNormals(geo);
+}
+function seamNormals(geo) {
+  const P = geo.attributes.position, v = new THREE.Vector3(), key = new Map();
   geo.computeVertexNormals();
   // the uv seam and poles duplicate vertices: average their normals so the shading has no crease
   const N = geo.attributes.normal, k = i => `${Math.round(P.getX(i) * 1e4)},${Math.round(P.getY(i) * 1e4)},${Math.round(P.getZ(i) * 1e4)}`;
@@ -79,9 +97,26 @@ function potato(id, rkm, geo = new THREE.SphereGeometry(1, 96, 48)) {
   geo.computeBoundingSphere(); geo.computeBoundingBox();
   return geo;
 }
+// Real shape models (NASA 3D Resources, public domain): STL converted to a radius grid over lon/lat (scripts/stl2radius.py), same
+// lon convention as the equirect maps (column 0 = 180 W, row 0 = north), so a body's real map lines up with its real shape.
+const SHAPES = { bennu: './shapes/bennu.bin', vesta: './shapes/vesta.bin' };
+async function realShape(id) {
+  const r = await fetch(SHAPES[id]); if (!r.ok) return null; const b = await r.arrayBuffer();
+  if (new TextDecoder().decode(new Uint8Array(b, 0, 4)) !== 'RGRD') return null;
+  const [W, H] = new Uint16Array(b, 4, 2), g = new Uint16Array(b, 8, W * H); let mean = 0; for (const x of g) mean += x; mean /= g.length;
+  const at = (x, y) => g[Math.min(H - 1, Math.max(0, y)) * W + ((x % W) + W) % W] / mean;
+  const geo = new THREE.SphereGeometry(1, 192, 96), P = geo.attributes.position, U = geo.attributes.uv, v = new THREE.Vector3();
+  for (let i = 0; i < P.count; i++) {
+    const fx = U.getX(i) * W - .5, fy = (1 - U.getY(i)) * H - .5, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
+    const rr = (at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx) * (1 - ty) + (at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx) * ty;
+    v.fromBufferAttribute(P, i).normalize().multiplyScalar(rr); P.setXYZ(i, v.x, v.y, v.z);
+  }
+  return seamNormals(geo);
+}
 function reshape(o) {
-  const rkm = o.r / KM; if (!(rkm > 0 && rkm < 300) || o.kind === 'star' || o.kind === 'sun' || !o.mesh?.geometry?.isSphereGeometry) return;
+  const rkm = o.r / KM; if (!(rkm > 0 && rkm < 300) || o.kind === 'star' || o.kind === 'sun' || o.mesh?.geometry?.type !== 'SphereGeometry') return;
   o.mesh.geometry = potato(o.id, rkm); o.potato = true;
+  if (SHAPES[o.id]) realShape(o.id).then(g => { if (g && o.mesh) { const old = o.mesh.geometry; o.mesh.geometry = g; o.realShape = true; old.dispose(); } }).catch(() => {});
 }
 
 const poleVec = id => { const [a, d] = CFG[id].pole.map(x => x * PI / 180); return new THREE.Vector3(...eqToScene(Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d))).normalize(); };
@@ -332,7 +367,7 @@ export function upgradeBody(o, ctx) {
     if (!cfg && o?.mesh) { o.realMap = false; reshape(o); return; }
     if (!cfg || !o.mesh || states.has(o)) return;
     const S = { o, ctx, cfg, U: sharedUniforms(cfg, o.id), tex: {}, hd: {}, drift: 0, phased: false, mats: [] };
-    states.set(o, S); reg.set(o.id, o);
+    states.set(o, S); reg.set(o.id, o); reshape(o); // small bodies with real maps (Vesta, Phoebe) keep their real/irregular shape
     S.maxTex = ctx.renderer?.capabilities?.maxTextureSize || 4096;
     S.q = qualityFor(S.maxTex, 8192);
     S.aniso = ctx.maxAniso || 4;
@@ -479,7 +514,8 @@ function frame(S, dt, c2) {
     _q.copy(p.g.position).sub(gp).multiplyScalar(1 / Rw); u.set(_q.x, _q.y, _q.z, p.g.scale.x / Rw);
   }
   if (!S.phased && S.tilt) { S.phased = true; setPhase(S, _l); }
-  if (o.id === 'moon') lockMoon(S); // tidally locked: near side toward Earth
+  if (o.id === 'moon') lockMoon(S, 'earth'); // tidally locked: near side toward Earth
+  else if (S.cfg.lock) lockMoon(S, S.cfg.lock);
   if (S.cloud) {
     S.drift += dt * .004; S.cloud.rotation.y = o.mesh.rotation.y + S.drift; U.uCloudOff.value = -S.drift / (2 * PI);
     if (o.cloud && o.cloud !== S.cloud) o.cloud.visible = false;
@@ -512,8 +548,8 @@ function setPhase(S, L) {
   const lon = -(h - 12) * 15, uSS = (lon + 180) / 360;
   o.mesh.rotation.y = phiL - 2 * PI * uSS;
 }
-function lockMoon(S) {
-  const e = reg.get('earth'); if (!e?.g || !(e.g.scale.x > 0)) return;
+function lockMoon(S, to) {
+  const e = reg.get(to) || S.ctx.byId?.(to); if (!e?.g || !(e.g.scale.x > 0)) return;
   const q = S.tilt.quaternion; _e0.set(-1, 0, 0).applyQuaternion(q); _e1.set(0, 0, 1).applyQuaternion(q);
   _q.copy(e.g.position).sub(S.o.g.position).normalize();
   S.o.mesh.rotation.y = Math.atan2(_q.dot(_e1), _q.dot(_e0)) - PI; // u = .5 (lon 0) faces Earth

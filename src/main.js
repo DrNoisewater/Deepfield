@@ -131,14 +131,14 @@ function buildObj(o) {
       m.rotation.x = -P / 2 + .45;
     }
     // photoreal hook: real maps, atmosphere and clouds supplied by bodies.js
-    if (Bodies.hasRealMap(o.id)) { o.realMap = true; Bodies.upgradeBody(o, { THREE, renderer: ren, maxAniso, mobile: false, light }); }
+    if (Bodies.hasRealMap(o.id)) { o.realMap = true; Bodies.upgradeBody(o, { THREE, renderer: ren, maxAniso, mobile: false, light, byId }); }
   }
   if (o.kind === 'sun' || o.kind === 'star') {
     // A real sphere with boiling granulation tinted by surface temperature; giants get bigger convection cells.
     const c = bb(o.T), giant = o.r > 10 * 696000 * 1.057e-13;
     o.mesh = add(new THREE.Mesh(sph, o.kind === 'sun' ? sunMat() : sunMat(c.map(v => .55 + v * .45), [c[0], c[1] * .55, c[2] * .35], giant ? 2.4 : 5, giant ? 2.2 : 3)), o.g);
     o.mesh.scale.setScalar(1.0003);
-    if (o.kind === 'sun' && Bodies.hasRealMap(o.id)) { o.realMap = true; Bodies.upgradeBody(o, { THREE, renderer: ren, maxAniso, mobile: false, light }); }
+    if (o.kind === 'sun' && Bodies.hasRealMap(o.id)) { o.realMap = true; Bodies.upgradeBody(o, { THREE, renderer: ren, maxAniso, mobile: false, light, byId }); }
     add(spr(glowT, o.col || '#ffd27a', true, .85), o.g).scale.set(6, 6, 1);
     add(spr(glowT, o.col || '#ff8a3a', true, .3), o.g).scale.set(20, 20, 1);
     fs = o.kind === 'sun' ? .06 : .04; gt = flareT; gc = o.col || '#ffe2a0';
@@ -291,7 +291,8 @@ let sf = null, hosts = null, hostSys = [], sky = null;
 // One continuous move (like a zoom-out / zoom-in camera switch): log distance follows a smooth arc that rises above both ends
 // when the target is off-screen, and the position moves in proportion to the current view size, so most of the pan happens
 // while zoomed out and the screen speed stays even. No phase boundaries, so no stop-and-go; smootherstep eases both ends.
-const minLogOf = o => SOLID[o.kind] ? Math.log10(o.r * Math.max(1.3, SOLID[o.kind])) : -10;
+// planets and moons: down to ~0.5% of the radius above the surface, so the zoom-in detail tiles are reachable; others keep a margin
+const minLogOf = o => SOLID[o.kind] ? Math.log10(o.r * Math.max(o.kind === 'planet' || o.kind === 'moon' ? 1.005 : 1.3, SOLID[o.kind])) : -10;
 const sstep = k => k * k * k * (k * (k * 6 - 15) + 10);
 function flyTo(o) {
   if (free) setFly(false, true);
