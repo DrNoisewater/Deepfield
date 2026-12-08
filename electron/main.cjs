@@ -28,9 +28,13 @@ app.whenReady().then(() => {
     return net.fetch(pathToFileURL(file).toString());
   });
 
-  // NASA's image host may not send CORS headers; allow its images to be used as textures.
+  // Image hosts that may not send CORS headers (NASA, SDO, Wikimedia); allow their images to be used as textures.
   session.defaultSession.webRequest.onHeadersReceived(
-    { urls: ['https://images-assets.nasa.gov/*', 'https://images-api.nasa.gov/*'] },
+    { urls: [
+      'https://images-assets.nasa.gov/*', 'https://images-api.nasa.gov/*', 'https://sdo.gsfc.nasa.gov/*', 'https://svs.gsfc.nasa.gov/*',
+      'https://epic.gsfc.nasa.gov/*', 'https://gibs.earthdata.nasa.gov/*', 'https://api.nasa.gov/*',
+      'https://upload.wikimedia.org/*', 'https://commons.wikimedia.org/*',
+    ] },
     (d, cb) => {
       const h = {};
       for (const [k, v] of Object.entries(d.responseHeaders || {})) if (k.toLowerCase() !== 'access-control-allow-origin') h[k] = v;

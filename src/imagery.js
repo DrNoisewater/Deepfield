@@ -24,12 +24,22 @@ export async function search(q) {
   return items;
 }
 
-// Highest useful resolution: prefer ~large (about 2K), then original.
+// Highest useful resolution: the original when it is a JPG/PNG that is not huge, else ~large, then smaller sizes.
+// (The asset list rarely has ~large; ~orig is usually the only full-size file.) Size is checked with a HEAD request.
+const MAX_BYTES = 30e6;
 export async function largeUrl(id) {
   const r = await fetch(`${API}/asset/${encodeURIComponent(id)}`);
   const j = await r.json();
   const u = (j.collection?.items || []).map(i => i.href.replace(/^http:/, 'https:')).filter(h => /\.(jpe?g|png)$/i.test(h));
-  return u.find(h => /~large\./i.test(h)) || u.find(h => /~orig\./i.test(h)) || u.find(h => /~medium\./i.test(h)) || u[0];
+  const orig = u.find(h => /~orig\./i.test(h));
+  if (orig) {
+    try {
+      const h = await fetch(orig, { method: 'HEAD' });
+      const n = +h.headers.get('content-length') || 0;
+      if (h.ok && (!n || n <= MAX_BYTES)) return orig;
+    } catch { return orig; }
+  }
+  return u.find(h => /~large\./i.test(h)) || u.find(h => /~medium\./i.test(h)) || u.find(h => /~small\./i.test(h)) || orig || u[0];
 }
 export async function blobOf(url) { const r = await fetch(url); if (!r.ok) throw new Error(r.status); return r.blob(); }
 
