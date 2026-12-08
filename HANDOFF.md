@@ -22,4 +22,13 @@ Phase 2 (one integrator, owns main.js/ui.js/index.html/styles.css): free-flight 
 - N-body physics sandbox (spawning/colliding bodies) not in this batch.
 
 ## Status
-Phase 1 running.
+Phase 1 done (stars 109k, exoplanets 4840 systems, catalogue 440 objects, live.js feeds).
+Real maps: Solar System Scope CC BY 4.0, 2K bundled in public/maps, full-res in maps/hd streamed from raw.githubusercontent (works once on main).
+Phase 2 running in parallel via contracts in src/bodies.js + src/sky.js:
+- Flight builder: main.js/ui.js/index.html/styles.css (flight, starfield, exoplanets on demand, search, live panel, hooks)
+- Render upgrader: bodies.js/sky.js/maps.js/live.js/shaders.js (photoreal planets, atmosphere, rings, sky panorama)
+
+## Dead ends
+- Wikimedia Commons thumbnails: only widths 1920/3840 work, and it rate-limits (429) bulk checks.
+- Many GitHub texture mirrors are Git LFS: raw.githubusercontent gives a pointer; media.githubusercontent.com/media/... gives the file.
+- api.nasa.gov (APOD) unreachable from the sandbox; untested.

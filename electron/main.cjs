@@ -33,7 +33,7 @@ app.whenReady().then(() => {
     { urls: [
       'https://images-assets.nasa.gov/*', 'https://images-api.nasa.gov/*', 'https://sdo.gsfc.nasa.gov/*', 'https://svs.gsfc.nasa.gov/*',
       'https://epic.gsfc.nasa.gov/*', 'https://gibs.earthdata.nasa.gov/*', 'https://api.nasa.gov/*',
-      'https://upload.wikimedia.org/*', 'https://commons.wikimedia.org/*',
+      'https://upload.wikimedia.org/*', 'https://commons.wikimedia.org/*', 'https://exoplanetarchive.ipac.caltech.edu/*',
     ] },
     (d, cb) => {
       const h = {};
