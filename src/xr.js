@@ -24,7 +24,7 @@ function wrap(x, s, maxW, maxL) {
 
 export function makeXR({ ren, scene, cam, app }) {
   const xr = ren.xr; xr.enabled = true; xr.setReferenceSpaceType('local');
-  const st = { on: false, ar: false, H: 1800, th: 1, base: null, freeYaw: 0, vig: 0, lastD: 0, pointed: null, snapped: false };
+  const st = { on: false, ar: false, H: 1800, th: 1, base: null, freeYaw: 0, vig: 0, lastD: 0, pointed: null, snapped: false, q: 1, fov: .6, ema: 0, qT: 0, pl: null };
   const out = { drag: new THREE.Vector3(), scale: 1, L: { x: 0, y: 0 }, R: { x: 0, y: 0 }, btn: {}, boost: false, any: false };
   const prevBtn = {};
 
@@ -146,7 +146,9 @@ export function makeXR({ ren, scene, cam, app }) {
     // vignette: stick motion and drag speed
     const mv = Math.max(Math.hypot(out.L.x, out.L.y), Math.hypot(out.R.x, out.R.y), out.drag.length() / Math.max(dt, 1e-3) * 1.5, Math.abs(Math.log(out.scale)) / Math.max(dt, 1e-3));
     st.vig += (Math.min(1, mv) * .85 - st.vig) * Math.min(1, dt * 8); vMat.opacity = st.vig; vMesh.visible = st.vig > .01;
-    const bl = xr.getBaseLayer(); st.H = (bl && (bl.framebufferHeight || bl.textureHeight)) || 1800; st.th = 1 / (cam.projectionMatrix.elements[5] || 1);
+    const bl = xr.getBaseLayer(); st.H = (bl && (bl.textureHeight || bl.framebufferHeight)) || 1800; // projection layers expose textureHeight
+    // simple dynamic quality: if the frame time stays over ~13 ms (below ~75 Hz) for 2 s, first raise foveation, then thin the star field
+    if (dt > 0 && dt < .25) { st.ema += (dt - st.ema) * .05; st.qT += dt; if (st.qT > 2) { st.qT = 0; if (st.ema > .0135) { if (st.fov < 1) { st.fov = Math.min(1, st.fov + .2); xr.setFoveation?.(st.fov); } else st.q = Math.max(.5, st.q - .1); } } } st.th = 1 / (cam.projectionMatrix.elements[5] || 1);
     out.any = !!(out.drag.lengthSq() || out.scale !== 1 || out.L.x || out.L.y || out.R.x || out.R.y || Object.keys(out.btn).length);
     return out;
   }
@@ -155,13 +157,15 @@ export function makeXR({ ren, scene, cam, app }) {
   // put the viewer's reference-space origin at (px,py,pz), turned by yaw about +Y: offset = inverse of that rig transform
   function place(px, py, pz, yaw) {
     if (!st.base || typeof XRRigidTransform === 'undefined') return; st.rigYaw = yaw;
-    const c = Math.cos(-yaw), s = Math.sin(-yaw), x = -(c * px + s * pz), z = -(-s * px + c * pz);
+    const c = Math.cos(-yaw), s = Math.sin(-yaw), x = -(c * px + s * pz), z = -(-s * px + c * pz), l = st.pl;
+    if (l && l.b === st.base && Math.abs(l.x - x) + Math.abs(l.y - py) + Math.abs(l.z - z) + Math.abs(l.yaw - yaw) < 1e-5) return; // rig unchanged: keep the current offset space
+    st.pl = { b: st.base, x, y: py, z, yaw };
     xr.setReferenceSpace(st.base.getOffsetReferenceSpace(new XRRigidTransform({ x, y: -py, z, w: 1 }, { x: 0, y: Math.sin(-yaw / 2), z: 0, w: Math.cos(-yaw / 2) })));
   }
 
   /* ---------- sessions ---------- */
   xr.addEventListener('sessionstart', () => {
-    xr.setReferenceSpace(null); st.base = xr.getReferenceSpace(); st.on = true; st.ar = xr.getSession()?.environmentBlendMode === 'alpha-blend' || mode === 'immersive-ar';
+    xr.setReferenceSpace(null); st.base = xr.getReferenceSpace(); st.pl = null; st.q = 1; st.ema = st.qT = 0; st.fov = .6; xr.setFoveation?.(st.fov); st.on = true; st.ar = xr.getSession()?.environmentBlendMode === 'alpha-blend' || mode === 'immersive-ar';
     if (st.ar) ren.setClearAlpha(0);
     xr.getSession()?.updateTargetFrameRate?.(90).catch(() => {});
     document.body.classList.add('xr'); panelKey = ''; loadModels(); app.onXR?.(true);

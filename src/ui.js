@@ -2,7 +2,7 @@
 import { fmt, rnd, KM } from './util.js';
 import * as LIVE from './live.js';
 import { glowC } from './textures.js';
-import { drawGlobe } from './preview.js';
+import { drawGlobe, drawCard } from './preview.js';
 import { MAPS } from './maps.js';
 import * as IM from './imagery.js';
 import { J2000 } from './astro.js';
@@ -23,18 +23,34 @@ export function init(a) {
   $('#chips').onclick = e => { const b = e.target.closest('.chip'); if (b) { app.user(); select(app.byId(b.dataset.id), true); } };
   // panel
   $('#px').onclick = close;
+  $('#panel').inert = true;
+  const topEl = document.querySelector('.top'), hudEl = document.querySelector('.hud'), root = document.documentElement.style;
+  const measure = () => { const t = topEl.getBoundingClientRect(), h = hudEl.getBoundingClientRect(); root.setProperty('--top-h', Math.ceil(t.bottom - 2) + 'px'); root.setProperty('--hud-h', Math.ceil(innerHeight - h.top) + 'px'); topB = $('#chips').getBoundingClientRect().bottom + 4; hudT = h.top - 4; };
+  if (window.ResizeObserver) { const ro = new ResizeObserver(measure); ro.observe(topEl); ro.observe(hudEl); ro.observe($('#chips')); } addEventListener('resize', measure); measure();
+  if (matchMedia('(pointer:coarse)').matches) $('#q').placeholder = $('#q').placeholder.replace(/\s*\(\s*\/\s*\)\s*$/, '');
+  addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.defaultPrevented || !$('#apodv').hidden) return;
+    const box = $('#layers');
+    if (!box.hidden) { box.hidden = true; $('#lay').setAttribute('aria-expanded', 'false'); $('#lay').focus(); }
+    else if (app.sel && e.target.id !== 'q') close();
+  });
+  initTips();
   $('#pfly').onclick = () => { if (app.sel) { app.user(); app.flyTo(app.sel); } };
-  $('#pf').onchange = e => { const f = e.target.files[0], o = app.sel; if (f && o) { const meta = { src: 'file', title: f.name }; applyImg(o, f, meta); IM.idbPut(o.id, { blob: f, meta }); } e.target.value = ''; };
+  $('#pf').onchange = e => { const f = e.target.files[0], o = app.sel; if (f && o) { const meta = { src: 'file', title: f.name }; applyImg(o, f, meta).then(ok => { if (ok) save(o, { blob: f, meta }); else if (ok === false && app.sel === o) $('#pist').textContent = 'That file couldn’t be read as an image.'; }); } e.target.value = ''; };
   document.querySelector('.up').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#pf').click(); } };
-  $('#prm').onclick = () => { const o = app.sel; if (!o) return; app.undrape(o); o.photoImg = null; o.photoMeta = null; o.autoTried = true; IM.idbPut(o.id, { none: true }); select(o, false); };
+  $('#prm').onclick = () => { const o = app.sel; if (!o) return; app.undrape(o); o.photoImg = null; o.photoMeta = null; o.autoTried = true; o.imgTok = (o.imgTok || 0) + 1; IM.idbPut(o.id, { none: true }); refreshSel(o); };
   initSearch();
   initLive();
   // tour
-  $('#tour').onclick = () => { if (tour) { stopTour(); return; } app.user(); tour = { i: 0 }; $('#tour').textContent = 'Stop tour'; select(app.byId(TOUR[0]), true); };
+  $('#tour').onclick = () => { if (tour) { stopTour(); return; } app.user(); tour = { i: 0, paused: matchMedia('(prefers-reduced-motion:reduce)').matches }; $('#tour').textContent = 'Stop tour'; $('#tour').setAttribute('aria-pressed', 'true'); tourGo(0); };
+  $('#tpv').onclick = () => tour && tourGo(tour.i - 1); $('#tnx').onclick = () => tour && tourGo(tour.i + 1);
+  $('#tpp').onclick = () => { if (!tour) return; tour.paused = !tour.paused; clearTimeout(tour.t); if (!tour.paused) onArrive(); tourUi(); };
   // saved + bundled images, then see whether live imagery is reachable
+  addEventListener('online', () => reprobe(true));
   loadImages();
 }
 
+let topB = 120, hudT = 9999, lastFocus = null;
 export function addLabel(o) {
   const b = document.createElement('button'); b.className = 'lb k-' + o.kind; b.innerHTML = '<i></i><span></span>';
   b.lastChild.textContent = o.name; b.onclick = () => { app.user(); select(o, true); };
@@ -47,10 +63,12 @@ export function hideLabels() { if (labelsHidden) return; labelsHidden = true; fo
 const BADGE = { planet: 'Planet', moon: 'Moon', sun: 'Star', star: 'Star', bh: 'Black hole', pulsar: 'Pulsar', comet: 'Comet', craft: 'Spacecraft', nebula: 'Nebula', cluster: 'Cluster', galaxy: 'Galaxy', deep: 'Deep field', region: 'Region' };
 const norm = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 let SI = [], src = { named: [], exo: null, hostSys: [] };
-const ent = (k, name, ref, kind, dist, type) => { const n = norm(name); return { k, name, n, c: n.replace(/ /g, ''), ref, kind, dist, t: type ? norm(type) : '' }; };
+const AKA = { sun: 'sol', moon: 'luna', earth: 'terra,blue marble', andromeda: 'm31', orion: 'm42,orion nebula', milkyway: 'our galaxy', sgra: 'sagittarius a,sgr a,galactic centre,galactic center', m87bh: 'm87,powehi', betel: 'alpha orionis', pillars: 'm16,eagle nebula', alphacen: 'alpha centauri,rigil kentaurus,toliman', stephan: 'stephans quintet', ton618: 'ton 618' };
+const akaOf = o => [...(typeof o.aka === 'string' ? o.aka.split(',') : o.aka || []), ...(AKA[o.id] ? AKA[o.id].split(',') : [])].map(a => { const n = norm(a); return { n, c: n.replace(/ /g, '') }; }).filter(a => a.n);
+const ent = (k, name, ref, kind, dist, type, pri, aka) => { const n = norm(name); return { k, name, n, c: n.replace(/ /g, ''), ref, kind, dist, t: type ? norm(type) : '', pri: pri || 0, a: aka || [] }; };
 function buildIndex() {
   const out = [], seen = new Set();
-  for (const o of app.objs) { if (o.exo || /^(x:|hyg)/.test(o.id)) continue; seen.add(norm(o.name)); out.push(ent('obj', o.name, o.id, BADGE[o.kind] || o.kind, Math.hypot(o.pos[0], o.pos[1], o.pos[2]), o.type || '')); }
+  for (const o of app.objs) { if (o.exo || /^(x:|hyg)/.test(o.id)) continue; seen.add(norm(o.name)); out.push(ent('obj', o.name, o.id, BADGE[o.kind] || o.kind, Math.hypot(o.pos[0], o.pos[1], o.pos[2]), o.type || '', o.pri, akaOf(o))); }
   for (const s of src.named) { const n = norm(s.name); if (!n || seen.has(n)) continue; seen.add(n); out.push(ent('named', s.name, s, 'Star', s.dist, s.spect ? s.spect + ' star' : 'Star')); }
   if (src.exo) for (const s of src.exo.systems) {
     if (s.known) continue;
@@ -67,7 +85,12 @@ function lev1(a, b) { // true when edit distance <= 1
   return e + (a.length - i) + (b.length - j) <= 1;
 }
 function score(e, q, qc) {
-  const n = e.n;
+  let b = sc1(e.n, e.c, e.t, q, qc);
+  for (const a of e.a) b = Math.max(b, sc1(a.n, a.c, '', q, qc) - 1);
+  return b;
+}
+function sc1(n, c, t, q, qc) {
+  const e = { c, t };
   if (n === q) return 100;
   if (n.startsWith(q)) return 90 - Math.min(20, n.length - q.length) * .3;
   const wi = n.indexOf(' ' + q); if (wi >= 0) return 80 - wi * .05;
@@ -76,14 +99,14 @@ function score(e, q, qc) {
   if (e.t && e.t.includes(q)) return 30;
   let k = 0; for (let j = 0; j < e.c.length && k < qc.length; j++) if (e.c[j] === qc[k]) k++;
   if (k === qc.length && qc.length >= 4) return 38 - (e.c.length - qc.length) * .1;
-  if (qc.length >= 4 && lev1(qc, e.c.slice(0, qc.length)) ) return 35;
+  if (qc.length >= 4) for (let d = -1; d <= 1; d++) if (lev1(qc, e.c.slice(0, qc.length + d))) return 35 - Math.abs(d) * .5;
   return 0;
 }
 export function runSearch(text, max = 9) {
   const q = norm(text); if (!q) return []; const qc = q.replace(/ /g, '');
   const top = [];
   for (const e of SI) {
-    let sc = score(e, q, qc); if (sc <= 0) continue; sc += BONUS[e.k];
+    let sc = score(e, q, qc); if (sc <= 0) continue; sc += BONUS[e.k] + e.pri * .15; // famous objects win ties
     if (top.length === max && sc <= top[max - 1].sc) continue;
     let i = top.length; while (i > 0 && top[i - 1].sc < sc) i--; top.splice(i, 0, { e, sc }); if (top.length > max) top.pop();
   }
@@ -92,31 +115,39 @@ export function runSearch(text, max = 9) {
 function initSearch() {
   const q = $('#q'), res = $('#res'); let m = [], act = 0;
   buildIndex();
-  const paint = () => { [...res.children].forEach((li, i) => { li.classList.toggle('on', i === act); li.firstChild.setAttribute('aria-selected', i === act); }); };
+  let bt = 0;
+  const hide = () => { res.style.display = 'none'; q.setAttribute('aria-expanded', 'false'); q.removeAttribute('aria-activedescendant'); };
+  const paint = () => {
+    if (!m.length) { q.removeAttribute('aria-activedescendant'); return; }
+    [...res.children].forEach((li, i) => { const on = i === act; li.classList.toggle('on', on); li.firstChild.setAttribute('aria-selected', on); if (on) { q.setAttribute('aria-activedescendant', li.firstChild.id); li.scrollIntoView({ block: 'nearest' }); } });
+  };
   const search = () => {
     m = runSearch(q.value); act = 0; res.innerHTML = '';
+    if (!q.value.trim()) { hide(); return; }
+    if (!m.length) { const li = document.createElement('li'); li.setAttribute('role', 'presentation'); li.className = 'nm'; li.textContent = `No matches for “${q.value.trim()}”`; res.append(li); }
     for (const e of m) {
       const li = document.createElement('li'), b = document.createElement('button'), bd = document.createElement('i'), n = document.createElement('span'), d = document.createElement('em');
-      b.setAttribute('role', 'option'); bd.textContent = e.kind; bd.className = 'bd'; bd.dataset.k = e.k === 'planet' ? 'exo' : e.k === 'host' ? 'exo' : e.kind.toLowerCase().replace(/\s/g, '');
+      li.setAttribute('role', 'presentation'); b.setAttribute('role', 'option'); b.tabIndex = -1; b.id = 'ro' + res.children.length; bd.textContent = e.kind; bd.className = 'bd'; bd.dataset.k = e.k === 'planet' ? 'exo' : e.k === 'host' ? 'exo' : e.kind.toLowerCase().replace(/\s/g, '');
       n.textContent = e.name; d.textContent = e.k === 'obj' && /^(Region|Deep field)$/.test(e.kind) ? e.t : fmt(e.dist);
       b.append(bd, n, d); b.onmousedown = ev => ev.preventDefault(); b.onclick = () => pick(e); li.append(b); res.append(li);
     }
-    res.style.display = m.length ? 'block' : 'none'; paint();
+    res.style.display = 'block'; q.setAttribute('aria-expanded', 'true'); paint();
   };
   const pick = e => {
-    app.user(); q.value = ''; res.style.display = 'none'; q.blur();
+    app.user(); q.value = ''; hide(); q.blur();
     if (e.k === 'obj') { const o = app.byId(e.ref); if (o) select(o, true); }
     else if (e.k === 'named') { const o = app.byId(e.ref.id); if (o) select(o, true); else app.openNamed(e.ref); }
     else if (e.k === 'host') app.openExo(e.ref); else app.openExo(e.ref.sys, e.ref.planet);
   };
   q.oninput = search;
   q.onkeydown = e => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (m.length) { act = (act + (e.key === 'ArrowDown' ? 1 : m.length - 1)) % m.length; paint(); } }
     else if (e.key === 'Enter') { if (m[act]) pick(m[act]); }
     else if (e.key === 'Escape') { q.value = ''; search(); q.blur(); }
   };
-  q.onfocus = () => { if (q.value) search(); };
-  q.onblur = () => setTimeout(() => { res.style.display = 'none'; }, 150);
+  q.onfocus = () => { clearTimeout(bt); if (q.value) search(); };
+  q.onblur = () => { clearTimeout(bt); bt = setTimeout(hide, 150); };
   addEventListener('keydown', e => { if ((e.key === '/' || (e.key === 'k' && (e.ctrlKey || e.metaKey))) && e.target.tagName !== 'INPUT') { e.preventDefault(); q.focus(); q.select(); } });
 }
 
@@ -133,27 +164,39 @@ export function updateFly(i) {
 /* ---------- live images (Earth, Sun) and the Astronomy Picture of the Day ---------- */
 let lvTok = 0;
 function initLive() {
-  const ap = $('#apod'), v = $('#apodv');
-  $('#apodx').onclick = () => { v.hidden = true; };
-  addEventListener('keydown', e => { if (e.key === 'Escape' && !v.hidden) v.hidden = true; });
-  ap.onclick = async () => {
-    v.hidden = false; const st = $('#apods'), im = $('#apodi'); st.textContent = 'Loading today’s picture…'; im.hidden = true; $('#apodt').textContent = ''; $('#apodc').textContent = ''; $('#apodl').hidden = true;
+  const ap = $('#apod'), v = $('#apodv'), st = $('#apods'), im = $('#apodi'), sp = $('#apsp'), rt = $('#aprt'); let tok = 0;
+  const shut = () => { if (v.hidden) return; v.hidden = true; tok++; ap.focus(); };
+  $('#apodx').onclick = shut; v.onclick = e => { if (e.target === v) shut(); };
+  addEventListener('keydown', e => {
+    if (v.hidden) return;
+    if (e.key === 'Escape') { e.preventDefault(); shut(); }
+    else if (e.key === 'Tab') { const f = [...v.querySelectorAll('button,a[href]')].filter(x => !x.hidden && !x.closest('[hidden]')); if (!f.length) return; const a = f.indexOf(document.activeElement); if (e.shiftKey && a <= 0) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && a === f.length - 1) { e.preventDefault(); f[0].focus(); } }
+  });
+  im.onerror = () => { sp.hidden = true; im.hidden = true; st.textContent = 'The picture couldn’t be displayed. Use the link below to open it.'; };
+  im.onload = () => { sp.hidden = true; };
+  const load = async () => {
+    const my = ++tok, l = $('#apodl');
+    for (const k of ['#apodt', '#apodc', '#apodx2']) $(k).textContent = '';
+    im.hidden = true; im.removeAttribute('src'); im.alt = ''; l.hidden = true; rt.hidden = true; sp.hidden = false; st.textContent = 'Loading today’s picture…';
     try {
-      const r = await LIVE.apod(); st.textContent = '';
+      const r = await LIVE.apod(); if (my !== tok) return; st.textContent = '';
       $('#apodt').textContent = r.title; $('#apodc').textContent = `${r.date} · ${r.credit}`; $('#apodx2').textContent = r.text || '';
-      const url = r.video ? r.thumb : r.url; if (url) { im.src = url; im.hidden = false; im.alt = r.title; }
-      const l = $('#apodl'); l.href = r.video ? r.url : r.page; l.textContent = r.video ? 'Watch the video ↗' : 'APOD page ↗'; l.hidden = false;
-    } catch (e) { st.textContent = 'Couldn’t load the picture of the day (' + (e.message || 'offline') + ').'; }
+      const url = r.video ? r.thumb : r.url; if (url) { im.alt = r.title; im.src = url; im.hidden = false; } else sp.hidden = true;
+      l.href = r.video ? r.url : r.page; l.textContent = r.video ? 'Watch the video ↗' : 'APOD page ↗'; l.hidden = false;
+    } catch (e) { if (my !== tok) return; sp.hidden = true; rt.hidden = false; st.textContent = 'Couldn’t load the picture of the day (' + (e.message || 'offline') + ').'; }
   };
+  rt.onclick = load;
+  ap.onclick = () => { v.hidden = false; load(); $('#apodx').focus(); };
 }
 function setupLive(o) {
-  const sec = $('#plive'), bar = $('#plb'); lvTok++; bar.innerHTML = ''; $('#plf').hidden = true; $('#plst').textContent = '';
+  const sec = $('#plive'), bar = $('#plb'); lvTok++; bar.innerHTML = ''; $('#plf').hidden = true; $('#plst').textContent = ''; $('#pli').onerror = () => { $('#plf').hidden = true; $('#plst').textContent = 'Couldn’t display this image.'; };
   if (o.id !== 'earth' && o.id !== 'sun') { sec.hidden = true; return; }
   sec.hidden = false;
   const mk = (t, f) => { const b = document.createElement('button'); b.className = 'btn sm'; b.textContent = t; b.onclick = f; bar.append(b); return b; };
   if (o.id === 'earth') {
     mk('Today’s global map', () => loadLive(() => LIVE.earthToday(), o, true));
     mk('Latest from DSCOVR', () => loadLive(() => LIVE.earthDisc(), o));
+    if (o.liveApplied) addRestore(o);
   } else {
     const sel = document.createElement('select'); sel.setAttribute('aria-label', 'Solar wavelength band');
     for (const [k, n] of Object.entries(LIVE.SUN_BANDS)) { const op = document.createElement('option'); op.value = k; op.textContent = n; sel.append(op); }
@@ -162,49 +205,62 @@ function setupLive(o) {
     sel.onchange = go; mk('Show', go);
   }
 }
+function addRestore(o) {
+  if ($('#plm2')) return; const b = document.createElement('button'); b.className = 'btn sm'; b.id = 'plm2'; b.textContent = 'Restore default';
+  b.onclick = async () => { b.disabled = true; if (await o.setLiveMap(null)) { o.liveApplied = false; b.remove(); $('#plm') && ($('#plm').textContent = 'Use as Earth’s surface'); } else b.disabled = false; }; $('#plb').append(b);
+}
 async function loadLive(fn, o, mapBtn, fallback) {
-  const my = ++lvTok, st = $('#plst'); st.textContent = 'Loading…'; $('#plm')?.remove();
-  let r; try { r = await fn(); } catch (e) { if (fallback) r = fallback(); else { if (my === lvTok) st.textContent = 'Couldn’t load this feed (' + (e.message || 'offline') + ').'; return; } }
+  const my = ++lvTok, st = $('#plst'), ctl = [...$('#plb').querySelectorAll('button,select')], busy = v => ctl.forEach(c => { c.disabled = v; });
+  busy(true); st.innerHTML = '<i class="spin"></i>Loading…'; $('#plm')?.remove();
+  let r; try { r = await fn(); } catch (e) { if (fallback) r = fallback(); else { if (my === lvTok) { busy(false); st.textContent = 'Couldn’t load this feed (' + (e.message || 'offline') + '). Press the button to retry.'; } return; } }
   if (my !== lvTok || app.sel !== o) return;
-  st.textContent = ''; const im = $('#pli'); im.src = r.url; im.alt = r.title;
+  busy(false); st.textContent = ''; const im = $('#pli'); im.src = r.url; im.alt = r.title;
   $('#plc').textContent = `${r.title} · ${r.date} · ${r.credit}`;
   if (r.page) { const a = document.createElement('a'); a.href = r.page; a.target = '_blank'; a.rel = 'noopener'; a.textContent = ' source ↗'; $('#plc').append(a); }
   $('#plf').hidden = false;
-  if (mapBtn && r.blob && o.setLiveMap) { const b = document.createElement('button'); b.className = 'btn sm'; b.id = 'plm'; b.textContent = 'Use as Earth’s surface'; b.onclick = () => { o.setLiveMap(r.blob); b.textContent = 'Applied'; }; $('#plb').append(b); }
+  if (mapBtn && r.blob && o.setLiveMap) {
+    const b = document.createElement('button'); b.className = 'btn sm'; b.id = 'plm'; b.textContent = o.liveApplied ? 'Applied' : 'Use as Earth’s surface';
+    b.onclick = async () => { b.disabled = true; b.textContent = 'Applying…'; const ok = await o.setLiveMap(r.blob); b.disabled = false; b.textContent = ok ? 'Applied' : 'Couldn’t apply'; if (ok) { o.liveApplied = true; addRestore(o); } }; $('#plb').append(b); if (o.liveApplied) addRestore(o);
+  }
 }
 
+let listMsg = '', lastProbe = 0;
+function reprobe(force) { // re-check connectivity (window 'online', selection, Retry); throttled unless forced
+  if (!force && Date.now() - lastProbe < 20000) return; lastProbe = Date.now(); IM.state.checked = false;
+  if (app.sel) showImages(app.sel); IM.probe().then(() => { if (app.sel) showImages(app.sel); });
+}
 async function loadImages() {
-  for (const o of app.objs) {
-    const rec = await IM.idbGet(o.id);
-    if (rec?.none) o.autoTried = true;
-    else if (rec?.blob) applyImg(o, rec.blob, rec.meta || { src: 'file' });
-  }
-  const man = await IM.manifest();
-  for (const [id, v] of Object.entries(man)) {
-    const o = app.byId(id); if (!o || o.photoImg) continue;
+  lastProbe = Date.now(); IM.probe().then(() => { if (app.sel) showImages(app.sel); }); // online probe runs in parallel with the local loads
+  const [recs, man] = await Promise.all([Promise.all(app.objs.map(o => IM.idbGet(o.id))), IM.manifest()]);
+  await Promise.all(app.objs.map((o, i) => { const rec = recs[i]; if (rec?.none) o.autoTried = true; else if (rec?.blob) return applyImg(o, rec.blob, rec.meta || { src: 'file' }); }));
+  await Promise.all(Object.entries(man).map(async ([id, v]) => {
+    const o = app.byId(id); if (!o || o.photoImg) return;
     const file = typeof v === 'string' ? v : v.file, credit = typeof v === 'string' ? '' : v.credit || '';
-    try { applyImg(o, await IM.blobOf('./images/' + file), { src: 'bundled', title: credit || file }); } catch { }
-  }
-  await IM.probe();
-  if (app.sel) select(app.sel, false);
+    try { await applyImg(o, await IM.blobOf('./images/' + file), { src: 'bundled', title: credit || file }); } catch { }
+  }));
+  if (app.sel) refreshSel(app.sel);
 }
 
-function applyImg(o, blob, meta) {
+// Resolves true (applied), false (couldn't decode) or null (superseded by a newer request for the same object).
+function applyImg(o, blob, meta, tok = (o.imgTok = (o.imgTok || 0) + 1)) {
   return new Promise(res => {
-    const im = new Image();
-    im.onload = () => { o.photoImg = im; o.photoMeta = meta; if (DRAPEABLE[o.kind]) app.drape(o, im); if (app.sel === o) select(o, false); res(true); };
-    im.onerror = () => res(false);
-    im.src = URL.createObjectURL(blob);
+    const im = new Image(), url = URL.createObjectURL(blob);
+    im.onload = () => { URL.revokeObjectURL(url); if (tok !== o.imgTok) return res(null); o.photoImg = im; o.photoMeta = meta; if (DRAPEABLE[o.kind]) app.drape(o, im); if (app.sel === o) refreshSel(o); res(true); };
+    im.onerror = () => { URL.revokeObjectURL(url); res(false); };
+    im.src = url;
   });
 }
+async function save(o, rec, quiet) { if (!(await IM.idbPut(o.id, rec)) && !quiet && app.sel === o) $('#pist').textContent = 'Shown here, but couldn’t be saved on this device (storage may be full).'; }
 
 async function useNasa(o, it, quiet) {
-  const st = $('#pist');
-  if (!quiet && app.sel === o) st.textContent = 'Loading full resolution…';
+  const st = $('#pist'), my = o.imgTok = (o.imgTok || 0) + 1, mine = () => !quiet && app.sel === o && my === o.imgTok;
+  if (mine()) st.textContent = 'Loading full resolution…';
   try {
-    const url = await IM.largeUrl(it.id), blob = await IM.blobOf(url), meta = { src: 'nasa', id: it.id, title: it.title };
-    if (await applyImg(o, blob, meta)) IM.idbPut(o.id, { blob, meta });
-  } catch { if (!quiet && app.sel === o) st.textContent = 'That image couldn’t be loaded here.'; }
+    const url = await IM.largeUrl(it.id); if (!url) throw new Error('no file');
+    const blob = await IM.blobOf(url), meta = { src: 'nasa', id: it.id, title: it.title }, ok = await applyImg(o, blob, meta, my);
+    if (ok) { save(o, { blob, meta }, quiet); if (mine()) st.textContent = listMsg; }
+    else if (ok === false && mine()) st.textContent = 'That image couldn’t be decoded. Try another one.';
+  } catch (e) { if (mine()) st.textContent = 'That image couldn’t be loaded (' + (e.message || 'offline') + '). Try another one.'; }
 }
 
 // Desktop: quietly drape the top NASA result on objects as you approach them.
@@ -218,24 +274,40 @@ export async function autoImage(o) {
 
 let token = 0;
 async function showImages(o) {
-  const st = $('#pist'), th = $('#pth'), my = ++token;
-  th.innerHTML = '';
-  if (!IM.state.online) { st.textContent = 'Live telescope images load in the desktop app.'; th.hidden = true; return; }
-  th.hidden = false; st.textContent = 'Searching the NASA Image Library…';
+  const st = $('#pist'), th = $('#pth'), rt = $('#pirt'), my = ++token;
+  th.innerHTML = ''; rt.hidden = true; th.hidden = false;
+  const say = t => { listMsg = t; st.textContent = t; };
+  if (!IM.state.checked) { th.hidden = true; say('Checking connection…'); return; }
+  if (!IM.state.online) {
+    th.hidden = true; say(IM.state.why === 'offline' ? 'You’re offline, so telescope images can’t load.' : IM.state.why === 'timeout' ? 'The NASA Image Library timed out.' : 'The NASA Image Library is unavailable right now.');
+    rt.hidden = false; rt.onclick = () => reprobe(true); return;
+  }
+  say('Searching the NASA Image Library…');
   try {
     const items = await IM.search(o.q || o.name);
     if (my !== token) return;
-    st.textContent = items.length ? `${items.length} images · tap one to ${DRAPEABLE[o.kind] ? 'place it in 3D' : 'view it'}` : 'No images found.';
+    say(items.length ? `${items.length} images · tap one to ${DRAPEABLE[o.kind] ? 'place it in 3D' : 'view it'}` : 'No images found.');
     for (const it of items) {
       const b = document.createElement('button'), im = document.createElement('img');
-      b.className = 'th' + (o.photoMeta?.id === it.id ? ' on' : ''); b.title = it.title; b.setAttribute('aria-label', it.title);
+      b.className = 'th' + (o.photoMeta?.id === it.id ? ' on' : ''); b.dataset.id = it.id; b.title = it.title; b.setAttribute('aria-label', it.title);
       im.loading = 'lazy'; im.alt = ''; im.src = it.thumb; b.append(im); b.onclick = () => { app.user(); useNasa(o, it); };
       th.append(b);
     }
-  } catch { if (my === token) st.textContent = 'Couldn’t reach the NASA Image Library.'; }
+  } catch (e) { if (my === token) { say('Couldn’t reach the NASA Image Library (' + (e.message || 'offline') + ').'); rt.hidden = false; rt.onclick = () => showImages(o); } }
+}
+
+function refreshSel(o) { // light refresh: caption, Remove button, preview, thumbnail highlight (no live/thumbnail rebuild, scroll kept)
+  $('#prm').hidden = !o.photoImg;
+  const m = o.photoMeta;
+  $('#pcap').textContent = !o.photoImg ? (MAPS[o.id]?.color ? 'Real surface map: ' + MAPS[o.id].credit + '.' : 'Procedural preview.') : m?.src === 'nasa' ? `${m.title} · NASA Image Library` : m?.src === 'bundled' ? m.title : 'Your attached image.';
+  [...$('#pth').children].forEach(b => b.classList.toggle('on', !!m?.id && b.dataset.id === m.id));
+  preview(o);
 }
 
 export function select(o, go) {
+  const ch = app.sel !== o, pan = $('#panel'), was = pan.classList.contains('open');
+  if (!was) lastFocus = document.activeElement;
+  if (app.layers[o.layer] === false) { app.layers[o.layer] = true; const cb = document.querySelector(`#layers input[data-k="${o.layer}"]`); if (cb) cb.checked = true; }
   app.sel = o;
   $('#pty').textContent = o.type || o.kind; $('#pn').textContent = o.name;
   const e = app.byId('earth').pos, d = Math.hypot(o.pos[0] - e[0], o.pos[1] - e[1], o.pos[2] - e[2]);
@@ -247,15 +319,16 @@ export function select(o, go) {
   $('#ptxt').textContent = o.txt || '';
   const qn = encodeURIComponent((o.q || o.name).replace(/’/g, "'"));
   $('#plink').href = 'https://images.nasa.gov/search?q=' + qn; $('#plink2').href = 'https://esawebb.org/images/?search=' + qn; $('#plink3').href = 'https://esahubble.org/images/?search=' + qn;
-  $('#prm').hidden = !o.photoImg;
-  const m = o.photoMeta;
-  $('#pcap').textContent = !o.photoImg ? (MAPS[o.id]?.color ? 'Real surface map: ' + MAPS[o.id].credit + '.' : 'Procedural preview.') : m?.src === 'nasa' ? `${m.title} · NASA Image Library` : m?.src === 'bundled' ? m.title : 'Your attached image.';
-  preview(o); showImages(o); setupLive(o);
-  $('#panel').classList.add('open');
+  if (ch) { pan.scrollTop = 0; showImages(o); setupLive(o); if (IM.state.checked && !IM.state.online) reprobe(); }
+  refreshSel(o);
+  pan.classList.add('open'); pan.inert = false; if (!was) $('#pn').focus({ preventScroll: true });
   app.objs.forEach(x => x.el.classList.toggle('on', x === o));
   if (go) app.flyTo(o);
 }
-function close() { app.sel = null; $('#panel').classList.remove('open'); app.objs.forEach(x => x.el.classList.remove('on')); }
+function close() {
+  stopTour(); const p = $('#panel'), was = p.classList.contains('open'); app.sel = null; p.classList.remove('open'); p.inert = true; app.objs.forEach(x => x.el.classList.remove('on'));
+  if (was && lastFocus && lastFocus !== document.body && document.contains(lastFocus)) lastFocus.focus({ preventScroll: true }); lastFocus = null;
+}
 
 export function preview(o) {
   const c = $('#pv'), x = c.getContext('2d'), w = c.width, h = c.height;
@@ -264,25 +337,31 @@ export function preview(o) {
   const src = o.photoImg || o.discCanvas || o.cv;
   if (o.photoImg) { const im = o.photoImg, s = Math.max(w / im.width, h / im.height); x.drawImage(im, (w - im.width * s) / 2, (h - im.height * s) / 2, im.width * s, im.height * s); }
   else if ((o.tex || o.kind === 'sun') && drawGlobe(x, o, w, h, () => { if (app.sel === o && !o.photoImg) preview(o); })) { /* lit globe from the real map */ }
+  else if (!o.tex && drawCard(x, o, w, h)) { /* star disc, black hole, pulsar, nebula or galaxy card */ }
   else if (src && !o.tex) {
     const s = o.discCanvas ? h * 1.15 : h * .98; x.globalCompositeOperation = 'lighter';
     if (o.discCanvas) { x.save(); x.translate(w / 2, h / 2); x.scale(1, Math.max(.25, Math.cos(o.inc || 0))); x.drawImage(src, -s / 2, -s / 2, s, s); x.restore(); }
     else x.drawImage(src, w / 2 - s / 2, h / 2 - s / 2, s, s);
   } else {
-    x.globalCompositeOperation = 'lighter'; x.drawImage(glowC, w / 2 - h * .28, h / 2 - h * .28, h * .56, h * .56);
-    x.globalCompositeOperation = 'source-atop'; x.fillStyle = o.col || '#9fd8ff'; x.globalAlpha = .55; x.fillRect(0, 0, w, h); x.globalAlpha = 1;
+    const t = document.createElement('canvas'), z = Math.round(h * .56); t.width = t.height = z; const tx = t.getContext('2d'); // tint the glow alone, not the whole card
+    tx.drawImage(glowC, 0, 0, z, z); tx.globalCompositeOperation = 'source-atop'; tx.fillStyle = o.col || '#9fd8ff'; tx.globalAlpha = .55; tx.fillRect(0, 0, z, z);
+    x.globalCompositeOperation = 'lighter'; x.drawImage(t, w / 2 - z / 2, h / 2 - z / 2); x.globalCompositeOperation = 'source-over';
   }
 }
 
 // ---- tour ----
 let tour = null;
-export function stopTour() { if (tour) { clearTimeout(tour.t); tour = null; $('#tour').textContent = 'Tour'; } }
-export function onArrive() {
-  if (tour) tour.t = setTimeout(() => { if (!tour) return; tour.i = (tour.i + 1) % TOUR.length; select(app.byId(TOUR[tour.i]), true); }, 4200);
+export function stopTour() { if (tour) { clearTimeout(tour.t); tour = null; $('#tour').textContent = 'Tour'; $('#tour').setAttribute('aria-pressed', 'false'); $('#tctl').hidden = true; } }
+function tourUi() { $('#tctl').hidden = !tour; if (!tour) return; $('#tcn').textContent = `${tour.i + 1}/${TOUR.length}`; $('#tpp').textContent = tour.paused ? '▶' : '❚❚'; $('#tpp').setAttribute('aria-label', tour.paused ? 'Resume tour' : 'Pause tour'); }
+function tourGo(i) { clearTimeout(tour.t); tour.i = (i + TOUR.length) % TOUR.length; select(app.byId(TOUR[tour.i]), true); tourUi(); }
+export function onArrive() { // dwell grows with the text: ~4 s + 60 ms per character
+  if (!tour || tour.paused) return; const o = app.byId(TOUR[tour.i]); clearTimeout(tour.t);
+  tour.t = setTimeout(() => { if (tour && !tour.paused) tourGo(tour.i + 1); }, 4000 + 60 * (o?.txt || '').length);
 }
 
 // ---- per-frame overlays ----
 const show = (o, v) => { if (o.vis !== v) { o.vis = v; o.el.style.display = v ? 'flex' : 'none'; } };
+const FAR = { star: 1, deep: 1, nebula: 1, cluster: 1, galaxy: 1, bh: 1, pulsar: 1 };
 export function updateLabels(D, cam, fwd, W, H, v) {
   const cand = []; labelsHidden = false;
   for (const o of app.objs) {
@@ -295,22 +374,25 @@ export function updateLabels(D, cam, fwd, W, H, v) {
     if (Math.abs(v.x) > 1.02 || Math.abs(v.y) > 1.02) { show(o, false); continue; }
     o.sx = (v.x + 1) / 2 * W; o.sy = (1 - v.y) / 2 * H;
     o.scr = o.kind !== 'region' && (D <= o.vmax * 3 || o.app > 2);
-    const far = Math.hypot(dx, dy, dz) * D * .5; // true eye distance (ly): far objects don't label nearby views
-    if (o === app.sel || (D >= o.vmin && Math.max(D, far) <= o.vmax)) cand.push(o); else show(o, false);
+    const far = Math.hypot(dx, dy, dz) * D; // true eye distance (ly)
+    // distant stars and deep-sky objects stay unlabelled at close scales
+    if (o === app.sel || (D >= o.vmin && Math.max(D, far) <= o.vmax && !(FAR[o.kind] && far > D * 1000))) cand.push(o); else show(o, false);
   }
   cand.sort((a, b) => (b === app.sel) - (a === app.sel) || b.pri - a.pri || b.s - a.s);
   const placed = [];
   for (const o of cand) {
     const x = o.sx - 6, y = o.sy - 8;
+    if (y < topB || y + 22 > hudT) { show(o, false); continue; } // keep out of the top bar, chips and HUD
     if (placed.some(p => x < p[0] + p[2] && x + o.lw > p[0] && Math.abs(y - p[1]) < 22)) { show(o, false); continue; }
     placed.push([x, y, o.lw]); show(o, true); o.el.style.transform = `translate(${x}px,${y}px)`;
   }
 }
-let lastLv = '';
+let lastLv = '', lastFov = '';
 export function updateHud(logD, D, th, aspect, zDrag) {
   const lv = LV.find(l => logD < l[0]);
-  if (lv[1] !== lastLv) { lastLv = lv[1]; $('#lv').textContent = lv[1]; document.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.id === lv[2])); }
-  $('#fov').textContent = 'View ≈ ' + fmt(2 * D * th * aspect) + ' across';
+  if (lv[1] !== lastLv) { lastLv = lv[1]; $('#lv').textContent = lv[1]; document.querySelectorAll('.chip').forEach(c => { const on = c.dataset.id === lv[2]; c.classList.toggle('on', on); if (on) c.setAttribute('aria-current', 'true'); else c.removeAttribute('aria-current'); }); }
+  const fv = 'View ≈ ' + fmt(2 * D * th * aspect) + ' across';
+  if (fv !== lastFov) { lastFov = fv; $('#fov').textContent = fv; $('#zs').setAttribute('aria-valuetext', lv[1] + ', ' + fv.toLowerCase()); }
   if (!zDrag) $('#zs').value = logD;
 }
 
@@ -343,4 +425,13 @@ export function updateTime(sim) {
   const txt = y > 9999 ? `Year ${y.toLocaleString('en-US')}` : d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
   if (txt !== lastDate) { lastDate = txt; $('#td').textContent = txt; }
   if (sim.speed !== lastSp) { lastSp = sim.speed; $('#tp').textContent = sim.speed ? '❚❚' : '▶'; $('#tp').setAttribute('aria-label', sim.speed ? 'Pause time' : 'Play time'); $('#ts').textContent = app.SPEEDS[sim.speed][1]; }
+}
+
+// ---- one-time tips toast
+function initTips() {
+  try { if (localStorage.getItem('df-tips')) return; } catch { return; }
+  const t = $('#toast'), touch = matchMedia('(pointer:coarse)').matches;
+  t.firstChild.textContent = touch ? 'Tip: drag to look around, pinch or use the slider to zoom, tap any object to fly to it. Fly turns on free flight.' : 'Tip: scroll to zoom, drag to look around, press / to search, F for free flight, and click any object to fly to it.';
+  const done = () => { t.hidden = true; try { localStorage.setItem('df-tips', '1'); } catch { } };
+  t.lastChild.onclick = done; setTimeout(() => { t.hidden = false; setTimeout(done, 20000); }, 3500);
 }

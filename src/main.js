@@ -5,7 +5,7 @@ import { makeCatalog } from './catalog.js';
 import { spiral, blob, web as webData, sky as skyData } from './galaxy.js';
 import { planetPixels, cloudsPixels, nebPixels } from './noise.js';
 import * as TX from './textures.js';
-import { starMat, atmoMat, sunMat, bhMat, uTime, GradeShader } from './shaders.js';
+import { starMat, atmoMat, sunMat, bhMat, uTime, uLightW, GradeShader } from './shaders.js';
 import { belts, updateOrbits, orbitPath } from './solar.js';
 import { daysNow, bb, hexOf } from './astro.js';
 import * as UI from './ui.js';
@@ -25,7 +25,7 @@ let rs = dpr; // render resolution: starts at full, stepped down only if the dev
 const ren = new THREE.WebGLRenderer({ canvas: $('#c'), antialias: true, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
 ren.setPixelRatio(rs);
 ren.toneMapping = THREE.ACESFilmicToneMapping; ren.toneMappingExposure = 1.1;
-const maxAniso = ren.capabilities.getMaxAnisotropy();
+const maxAniso = ren.capabilities.getMaxAnisotropy(); TX.cfg.aniso = maxAniso;
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(55, 1, 1e-6, 1e16);
 const light = new THREE.PointLight(0xfff4e6, 4.2, 0, 0); scene.add(light, new THREE.AmbientLight(0x30304a, .35));
 
@@ -205,7 +205,7 @@ function removeObjects(list) {
   for (const o of list) {
     const i = objs.indexOf(o); if (i >= 0) objs.splice(i, 1);
     IDX.delete(o.id); scene.remove(o.g, o.fx); o.el?.remove();
-    o.g.traverse(c => { if (c.isMesh || c.isPoints || c.isSprite) { if (c.geometry !== sph) c.geometry?.dispose?.(); const m = c.material; (Array.isArray(m) ? m : [m]).forEach(x => { x?.map?.dispose?.(); x?.dispose?.(); }); } });
+    o.g.traverse(c => { if (c.isMesh || c.isPoints || c.isSprite) { if (c.geometry !== sph) c.geometry?.dispose?.(); const m = c.material; (Array.isArray(m) ? m : [m]).forEach(x => { x?.map?.dispose?.(); if (x?.uniforms) for (const k in x.uniforms) x.uniforms[k]?.value?.isTexture && x.uniforms[k].value.dispose(); x?.dispose?.(); }); } });
     for (let k = orbits.length - 1; k >= 0; k--) if (orbits[k].o === o) { scene.remove(orbits[k].line); orbits[k].line.geometry.dispose(); orbits.splice(k, 1); }
     if (app.sel === o) app.sel = null;
   }
@@ -240,7 +240,7 @@ function buildCraft(o) {
 const solarG = new THREE.Group(); scene.add(solarG);
 const B = belts(), beltM = { asteroids: starMat(dpr * .9, .8), kuiper: starMat(dpr * .9, .7), oort: starMat(dpr * .8, .5) }, beltG = {};
 for (const k of ['asteroids', 'kuiper', 'oort']) { beltG[k] = add(new THREE.Points(toGeo(B[k]), beltM[k]), solarG); }
-const helio = add(new THREE.Mesh(sph, atmoMat('#5f8fff', 1.6)), solarG); helio.scale.setScalar(120);
+const helio = add(new THREE.Mesh(sph, atmoMat('#5f8fff', 1.6, false)), solarG); helio.scale.setScalar(120);
 // Build every catalogue object (the list is emptied first so addObjects can register each one).
 { const first = objs.splice(0, objs.length); IDX.clear(); addObjects(first); }
 
@@ -285,7 +285,7 @@ let F = [...byId('here').pos], A = null, FL = [0, 0, 0], logD = 4.95, tLogD = lo
 let free = false, spdMul = 1, boost = false;
 const Rf = [0, 0, 0], Ro = [0, 0, 0], sunRel = [0, 0, 0], q = new THREE.Quaternion(), qa = new THREE.Quaternion(), vel = [0, 0, 0];
 const AX = new THREE.Vector3(1, 0, 0), AY = new THREE.Vector3(0, 1, 0), AZ = new THREE.Vector3(0, 0, 1), dirv = new THREE.Vector3();
-let nearest = null, nearSolid = null, lastDn = 1, hygD = 1e9, hygTick = 0, flyTxt = '', flyAt = 0;
+let nearest = null, nearSolid = null, lastDn = 1, hygD = 1e9, hygTick = 0, hygF = [0, 0, 0], upTick = 0, flyTxt = '', flyAt = 0;
 let sf = null, hosts = null, hostSys = [], sky = null;
 function flyTo(o) {
   if (free) setFly(false, true);
@@ -397,10 +397,12 @@ const zs = $('#zs');
 zs.oninput = () => { user(); if (free) setFly(false); zDrag = true; tLogD = +zs.value; }; zs.onchange = () => zDrag = false;
 $('#zi').onclick = () => { user(); if (free) spdMul = cl(spdMul * 2, 1e-3, 1e6); else tLogD -= .6; };
 $('#zo').onclick = () => { user(); if (free) spdMul = cl(spdMul / 2, 1e-3, 1e6); else tLogD += .6; };
-$('#fly').onclick = () => setFly(!free);
+$('#fly').onclick = e => { setFly(!free); e.currentTarget.blur(); }; // drop focus so Space (fly up) can't re-click it
 const FLYKEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyC', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
 addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target, typing = t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || (t.tagName === 'INPUT' && !/^(checkbox|radio|button)$/.test(t.type));
+  if (typing || e.ctrlKey || e.metaKey || e.altKey || !$('#apodv').hidden) return; // not while typing or while the APOD dialog is open
+  if (t.tagName === 'BUTTON' && (e.code === 'Space' || e.code === 'Enter')) return; // let buttons handle their own activation
   if (e.code === 'KeyF' && !e.repeat) { setFly(!free); return; }
   if (free) {
     if (FLYKEYS.has(e.code)) { keys.add(e.code); e.preventDefault(); }
@@ -551,11 +553,12 @@ async function addPost() {
       import('three/addons/postprocessing/EffectComposer.js'), import('three/addons/postprocessing/RenderPass.js'),
       import('three/addons/postprocessing/UnrealBloomPass.js'), import('three/addons/postprocessing/OutputPass.js'),
       import('three/addons/postprocessing/ShaderPass.js')]);
-    const c = new EffectComposer(ren);
+    const ms = Math.min(4, ren.capabilities.maxSamples || 0), rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: ms });
+    const c = new EffectComposer(ren, rt);
     c.addPass(new RenderPass(scene, cam));
     // bloom only what is brighter than display white (linear HDR > ~1: the Sun, glints, bright stars); a low threshold bloomed every lit
     // surface and every pile of faint points, which washed out Earth and spread glare over the map
-    const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .6, .4, .95); c.addPass(bloom); app.bloom = bloom;
+    const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth * rs, innerHeight * rs), .6, .4, .95); c.addPass(bloom); app.bloom = bloom;
     c.addPass(new OutputPass());
     grade = new ShaderPass(GradeShader); c.addPass(grade);
     comp = c; size();
@@ -568,18 +571,19 @@ function size() {
   if (grade) grade.uniforms.uRes.value.set(W * rs, H * rs);
   cam.aspect = W / H; cam.updateProjectionMatrix();
 }
-addEventListener('resize', size); size();
+let rzT = 0; addEventListener('resize', () => { clearTimeout(rzT); rzT = setTimeout(size, 100); }); size();
 
 /* ---------- frame ---------- */
 const TH0 = Math.tan(55 * P / 360); let th = TH0;
 const v = new THREE.Vector3(), fwd = new THREE.Vector3(), _v = new THREE.Vector3(), _down = new THREE.Vector3(0, -1, 0);
 const ctx2 = { cam, light, D: 1, app_: 0 };
+let lightH = null, lightK = 1; const lightFrom = new THREE.Vector3();
 const perf = { t: 0, n: 0, since: performance.now() };
 function frame(now) {
   const raw = (now - last) / 1000, dt = Math.min(.05, raw); last = now;
   if (!xrS.on && raw < .5 && now - perf.since > 6000) { // after loading settles: if the last 2 s averaged under 30 fps, drop resolution a step
     perf.t += raw; perf.n++;
-    if (perf.t > 2) { if (perf.n / perf.t < 30 && rs > 1) { rs = Math.max(1, rs - .5); size(); perf.since = now; } perf.t = perf.n = 0; }
+    if (perf.t > 2) { if (perf.n / perf.t < 30 && rs > .6) { rs = Math.max(.6, rs - .25); size(); perf.since = now; } perf.t = perf.n = 0; }
   } idle += dt; uTime.value = now / 1000;
   sim.t += SPEEDS[sim.speed][0] * dt; updateOrbits(objs, byId, sim.t);
   if (xrS.on) { applyXR(dt); H = xrS.st.H; th = xrS.st.th; }
@@ -615,7 +619,10 @@ function frame(now) {
     const rx = (rp[0] - R0) + (rl[0] - Ro[0]), ry = (rp[1] - R1) + (rl[1] - Ro[1]), rz = (rp[2] - R2) + (rl[2] - Ro[2]);
     rel[0] = rx; rel[1] = ry; rel[2] = rz;
     const x = rx / D, y = ry / D, z = rz / D;
-    o.g.position.set(x, y, z); o.fx.position.set(x, y, z); o.g.scale.setScalar(o.unit / D); o.rp[0] = x; o.rp[1] = y; o.rp[2] = z;
+    // very far objects are drawn on a shell 1e8 view-units out, same direction and same apparent size: near the far plane the depth
+    // buffer runs out of precision and their glow sprites were cut into grey 'Z' shards (and float32 matrices jitter)
+    const dq = Math.sqrt(x * x + y * y + z * z), sk = dq > 1e8 ? 1e8 / dq : 1;
+    o.g.position.set(x * sk, y * sk, z * sk); o.fx.position.copy(o.g.position); o.g.scale.setScalar(o.unit / D * sk); o.rp[0] = x; o.rp[1] = y; o.rp[2] = z;
     // true apparent radius in px, from the object's real distance to the eye (not the focus distance D), so far objects
     // near the line of sight are not treated as big ones and their additive points/glows cannot pile up into a glare
     const ex = x - cam.position.x, ey = y - cam.position.y, ez = z - cam.position.z, de_ = Math.max(Math.sqrt(ex * ex + ey * ey + ez * ez), 1e-12);
@@ -647,7 +654,7 @@ function frame(now) {
   }
   if (free) {
     let dn = nbd; nearest = nb; nearSolid = ns;
-    if (sf && layers.stars !== false && (hygTick++ & 3) === 0) hygD = hygNearest();
+    if (sf && layers.stars !== false) { const mv = Math.hypot(F[0] - hygF[0], F[1] - hygF[1], F[2] - hygF[2]); if (++hygTick >= 15 || mv > .1 * hygD || hygD > 1e8) { hygTick = 0; hygF[0] = F[0]; hygF[1] = F[1]; hygF[2] = F[2]; hygD = hygNearest(); } }
     if (sf && layers.stars !== false) dn = Math.min(dn, Math.max(hygD, .02));
     lastDn = Math.max(dn, 0);
     if (nb && nb !== A && (!A || nb.de < .6 * (A.de ?? 1e300))) { FL = [-nb.rel[0], -nb.rel[1], -nb.rel[2]]; A = nb; } // switch anchor: same eye position, finer local frame
@@ -656,7 +663,9 @@ function frame(now) {
   { // light the scene from the star that the focused object belongs to
     let h = (free ? nearest : focus) || objs[0]; while (h.orb && h.orb.parent && h.kind !== 'star') h = byId(h.orb.parent) || objs[0];
     if (h.kind !== 'star' && h.kind !== 'sun') h = h.kind === 'bh' ? h : objs[0];
-    light.position.set(h.rp[0], h.rp[1], h.rp[2]);
+    if (h !== lightH) { lightH = h; lightK = 0; lightFrom.copy(light.position); } // crossfade ~0.3 s when the host star changes
+    lightK = Math.min(1, lightK + dt / .3); light.position.set(h.rp[0], h.rp[1], h.rp[2]); if (lightK < 1) light.position.lerpVectors(lightFrom, light.position, lightK * lightK * (3 - 2 * lightK));
+    uLightW.value.copy(light.position);
   }
   if (logD > 5.8 && !webM) buildWeb();
   if (webM) {
@@ -666,7 +675,7 @@ function frame(now) {
   skyG.position.copy(cam.position); const sop = cl(1 - (logD - 3) / 1.4, 0, 1) * (sf ? .3 : 1); skyM.uniforms.uOpacity.value = sop * .85; skyG.visible = sop > 0 && !sky && layers.stars !== false;
   if (sky) sky.update(logD, cam);
   if (xrS.ar) { skyG.visible = false; if (sky) sky.mesh.visible = false; } // passthrough: the room is the backdrop
-  if (sf) { sf.points.visible = layers.stars !== false; sf.update(F, D, cam, H, th); }
+  if (sf) { sf.points.visible = layers.stars !== false; sf.material.uniforms.uLimit.value = xrS.on ? 7.2 - (1 - xrS.st.q) * 3 : 7.2; sf.update(F, D, cam, H, th); }
   if (hosts) { hosts.points.visible = layers.exo !== false; hosts.update(F, D, cam, logD); }
   { // belts and heliosphere
     solarG.position.set(sunRel[0] / D, sunRel[1] / D, sunRel[2] / D); solarG.scale.setScalar(AU_ / D); solarG.visible = layers.solar;
@@ -675,13 +684,16 @@ function frame(now) {
     helio.visible = logD > -3.4 && logD < -.8;
   }
   for (const r of orbits) {
-    const px = r.size / D / th * H / 2, on = layers.orbits && layers[r.o.layer] !== false && px > 8 && px < 4e5;
+    const px = r.size / D / th * H / 2, on = layers.orbits && layers[r.o.layer] !== false && px > 8 && px < 1e5;
     r.line.visible = on; if (!on) continue;
-    const c = r.o.par ? r.o.par.rel : sunRel; r.line.position.set(c[0] / D, c[1] / D, c[2] / D); r.line.scale.setScalar(r.unit / D);
-    r.line.material.opacity = cl(px / 60, 0, 1) * cl((2e5 - px) / 1e5, 0, 1) * (r.o === app.sel ? .9 : .4);
+    const c = r.o.par ? r.o.par.rel : sunRel, cx = c[0] / D, cy = c[1] / D, cz = c[2] / D; r.line.position.set(cx, cy, cz); r.line.scale.setScalar(r.unit / D);
+    // close-ups: fade the line when it is huge on screen (a straight line across the view) or passes right by the eye
+    const rad = r.size / D, gap = Math.abs(Math.hypot(cx - cam.position.x, cy - cam.position.y, cz - cam.position.z) - rad) / rad;
+    r.line.material.opacity = cl(px / 60, 0, 1) * cl((6e3 - px) / 4e3, 0, 1) * cl(gap / .12, 0, 1) * (r.o === app.sel ? .9 : .4);
+    if (r.line.material.opacity < .004) r.line.visible = false;
   }
   if (heavy.length) { heavy.sort((a, b) => (b.app || 0) - (a.app || 0)); buildHeavy(heavy.shift()); }
-  for (const o of objs) if (!o.hd && (o.tex || o.neb) && o.app > (o.tex ? 5 : 14)) { o.hd = 1; upgrade(o); break; }
+  if (++upTick >= 10) { upTick = 0; for (const o of objs) if (!o.hd && (o.tex || o.neb) && o.app > (o.tex ? 5 : 14)) { o.hd = 1; upgrade(o); break; } }
   if (labelsOn && !xrS.on) UI.updateLabels(D, cam, fwd, W, H, v); else UI.hideLabels();
   UI.updateHud(logD, D, th, cam.aspect, zDrag);
   UI.updateTime(sim);

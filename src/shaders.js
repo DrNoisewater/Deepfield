@@ -28,16 +28,19 @@ export function starMat(scale, opacity = .9) {
   });
 }
 
-// Fresnel rim glow for planets with air.
-export function atmoMat(color, power = 2.6) {
+// Fresnel rim glow for planets with air; lit side only (uLightW: scene-space light position, set each frame by main.js).
+export const uLightW = { value: new THREE.Vector3(1e3, 0, 0) };
+export function atmoMat(color, power = 2.6, lit = true) {
   return new THREE.ShaderMaterial({
-    uniforms: { c: { value: new THREE.Color(color) } }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
-    vertexShader: LOGV + `varying vec3 vN, vV; void main(){ vec4 mv = modelViewMatrix*vec4(position,1.); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv;
+    uniforms: { c: { value: new THREE.Color(color) }, uLightW }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    vertexShader: LOGV + `varying vec3 vN, vV, vNW, vW; void main(){ vec4 mv = modelViewMatrix*vec4(position,1.); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz);
+      vNW = normalize(mat3(modelMatrix)*normal); vW = (modelMatrix*vec4(position,1.)).xyz; gl_Position = projectionMatrix*mv;
       #include <logdepthbuf_vertex>
     }`,
-    fragmentShader: LOGF + `uniform vec3 c; varying vec3 vN, vV; void main(){
+    fragmentShader: LOGF + `uniform vec3 c, uLightW; varying vec3 vN, vV, vNW, vW; void main(){
       #include <logdepthbuf_fragment>
-      float f = pow(1. - abs(dot(vN, vV)), ${power.toFixed(1)}); gl_FragColor = vec4(c*f*2., f);
+      float f = pow(1. - abs(dot(vN, vV)), ${power.toFixed(1)}), l = ${lit ? 'smoothstep(-.15, .55, dot(vNW, normalize(uLightW - vW)))' : '1.'};
+      gl_FragColor = vec4(c*f*l*2., 1.); // additive blending already multiplies by alpha: keep it 1 so the rim is not squared
       ${OUT}
     }`
   });
@@ -51,7 +54,7 @@ export function sunMat(hot = [1, .8, .4], cool = [1, .32, .04], cells = 5, gain 
       #include <logdepthbuf_vertex>
     }`,
     fragmentShader: LOGF + `uniform float uTime, uCells, uGain; uniform vec3 uHot, uCool; varying vec3 vP, vN, vV;
-      float h(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7)))*43758.5453); }
+      float h(vec3 p){ p = fract(p*.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y)*p.z); }
       float n3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
         return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x), mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x), f.y),
                    mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x), mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x), f.y), f.z); }
@@ -60,7 +63,7 @@ export function sunMat(hot = [1, .8, .4], cool = [1, .32, .04], cells = 5, gain 
         #include <logdepthbuf_fragment>
         vec3 p = vP*uCells; float t = fb(p + vec3(uTime*.04)); float g = fb(p*4. - uTime*.12);
         float v = t*.65 + g*.35; vec3 col = mix(uCool, uHot, v); col = mix(col, vec3(1.,.97,.9), pow(v, 3.)*.8);
-        float mu = max(dot(vN, vV), 0.); col *= .45 + .55*pow(mu, .5);
+        float mu = max(dot(vN, vV), 0.), q = 1. - mu; col *= max(1. - vec3(.52,.70,.90)*q - vec3(.22,.16,.05)*q*q, .02)*1.5; // quadratic limb darkening per channel
         gl_FragColor = vec4(col*uGain, 1.);
         ${OUT}
       }`

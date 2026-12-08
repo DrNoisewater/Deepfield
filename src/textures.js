@@ -6,7 +6,8 @@ import { dust } from './galaxy.js';
 
 export function cv(w, h, f) { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); return c; }
 export function radial(x, cx, cy, r, stops) { const g = x.createRadialGradient(cx, cy, 0, cx, cy, r); stops.forEach(s => g.addColorStop(s[0], s[1])); return g; }
-export function tex(c) { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
+export const cfg = { aniso: 1 };
+export function tex(c) { const t = new THREE.CanvasTexture(c); t.anisotropy = cfg.aniso; t.colorSpace = THREE.SRGBColorSpace; return t; }
 export function toCanvas(d, w, h) { return cv(w, h, x => x.putImageData(new ImageData(d, w, h), 0, 0)); }
 
 export const dotC = cv(64, 64, x => { x.fillStyle = radial(x, 32, 32, 32, [[0, '#fff'], [.3, 'rgba(255,255,255,.7)'], [1, 'rgba(255,255,255,0)']]); x.fillRect(0, 0, 64, 64); });

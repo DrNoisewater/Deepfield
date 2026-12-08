@@ -2,36 +2,40 @@
 // (in memory and in IndexedDB), so repeated calls are cheap and offline use falls back to the last good copy.
 // CORS: GIBS, EPIC's API and api.nasa.gov send Access-Control-Allow-Origin: *. SDO images and the EPIC archive images do NOT,
 // so they only work as WebGL textures / blobs in the Electron app (see electron/main.cjs); as plain <img> they work anywhere.
-import { idbGet, idbPut } from './imagery.js';
+import { idbGet, idbPut, idbPrune, fetchT } from './imagery.js';
 
 const mem = new Map();
-const HOUR = 36e5;
+const HOUR = 36e5, urls = new Map();
+let pruned = false;
 
 async function cached(key, maxAge, make, wantBlob = true) {
+  if (!pruned) { pruned = true; idbPrune('live:', 7 * 24 * HOUR); } // keep ~7 days of live feeds
   const m = mem.get(key);
   if (m && Date.now() - m.at < maxAge) return m.v;
   const stored = await idbGet('live:' + key);
-  if (stored && Date.now() - stored.at < maxAge) { const v = revive(stored); mem.set(key, { at: stored.at, v }); return v; }
+  if (stored && Date.now() - stored.at < maxAge) { const v = revive(stored, key); mem.set(key, { at: stored.at, v }); return v; }
   try {
-    const v = await make();
+    const v = await make(); track(key, v.url);
     const at = Date.now();
     mem.set(key, { at, v });
     idbPut('live:' + key, { at, blob: v.blob || null, meta: { url: v.remote || v.url, date: v.date, title: v.title, credit: v.credit, page: v.page } });
     return v;
   } catch (e) {
-    if (stored) return revive(stored); // stale beats nothing
+    if (stored) return revive(stored, key); // stale beats nothing
     throw e;
   }
 }
-function revive(s) {
+function track(key, url) { // one live object URL per key: revoke the one it replaces
+  const old = urls.get(key); if (old && old !== url) URL.revokeObjectURL(old);
+  if (url && url.startsWith('blob:')) urls.set(key, url);
+}
+function revive(s, key) {
   const o = { ...s.meta, blob: s.blob || undefined };
-  if (s.blob) { o.remote = s.meta.url; o.url = URL.createObjectURL(s.blob); }
+  if (s.blob) { o.remote = s.meta.url; o.url = URL.createObjectURL(s.blob); track(key, o.url); }
   return o;
 }
 async function getBlob(url, timeout = 60000) {
-  const c = new AbortController(); const t = setTimeout(() => c.abort(), timeout);
-  try { const r = await fetch(url, { signal: c.signal }); if (!r.ok) throw new Error(url + ' ' + r.status); return await r.blob(); }
-  finally { clearTimeout(t); }
+  const r = await fetchT(url, {}, timeout); if (!r.ok) throw new Error(url + ' ' + r.status); return r.blob();
 }
 const ymd = d => d.toISOString().slice(0, 10);
 
@@ -58,7 +62,7 @@ export function earthToday({ layer = 'viirs', width = 4096 } = {}) {
 // ---- Earth full disc: latest DSCOVR EPIC natural-colour frame.
 export function earthDisc({ collection = 'natural' } = {}) {
   return cached('epic:' + collection, 2 * HOUR, async () => {
-    const r = await fetch(`https://epic.gsfc.nasa.gov/api/${collection}`);
+    const r = await fetchT(`https://epic.gsfc.nasa.gov/api/${collection}`);
     if (!r.ok) throw new Error('EPIC ' + r.status);
     const list = await r.json();
     if (!list.length) throw new Error('EPIC empty');
@@ -93,7 +97,7 @@ export function sunNow(band = '0304', size = 4096) {
 export function apod({ key = 'DEMO_KEY' } = {}) {
   const day = ymd(new Date());
   return cached('apod:' + day, 6 * HOUR, async () => {
-    const r = await fetch(`https://api.nasa.gov/planetary/apod?api_key=${key}&thumbs=true`);
+    const r = await fetchT(`https://api.nasa.gov/planetary/apod?api_key=${key}&thumbs=true`, {}, 15000);
     if (!r.ok) throw new Error('APOD ' + r.status + (r.status === 429 ? ' (DEMO_KEY rate limit; try again later)' : ''));
     const j = await r.json();
     const credit = (j.copyright ? '(c) ' + j.copyright.replace(/\s+/g, ' ').trim() + ' via ' : '') + 'NASA APOD';
@@ -101,11 +105,8 @@ export function apod({ key = 'DEMO_KEY' } = {}) {
       const thumb = j.thumbnail_url || null;
       return { video: true, url: j.url, thumb, date: j.date, title: j.title, credit, text: j.explanation, page: 'https://apod.nasa.gov/apod/' };
     }
-    const remote = j.hdurl || j.url;
-    let blob = null;
-    try { blob = await getBlob(remote); } catch { try { blob = await getBlob(j.url); } catch { /* no CORS: caller can use the URL in an <img> */ } }
-    return { blob: blob || undefined, url: blob ? URL.createObjectURL(blob) : remote, remote, date: j.date, title: j.title, credit,
-      text: j.explanation, page: 'https://apod.nasa.gov/apod/' };
+    // Plain URLs only: an <img> shows them at once, no need to wait for (or CORS-fetch) the full-size blob.
+    return { url: j.url, hd: j.hdurl || j.url, date: j.date, title: j.title, credit, text: j.explanation, page: 'https://apod.nasa.gov/apod/' };
   });
 }
 
