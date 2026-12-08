@@ -108,3 +108,6 @@ export function apod({ key = 'DEMO_KEY' } = {}) {
       text: j.explanation, page: 'https://apod.nasa.gov/apod/' };
   });
 }
+
+// Convenience for bodies.js: today's true-colour Earth as a Blob, ready for earth.setLiveMap(blob). Resolves null on any failure.
+export async function earthLiveBlob(opts) { try { return (await earthToday(opts)).blob || null; } catch { return null; } }
