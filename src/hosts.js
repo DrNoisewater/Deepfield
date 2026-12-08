@@ -20,7 +20,7 @@ export function makeHosts({ THREE, dpr = 1 }, systems) {
   const onA = new THREE.BufferAttribute(on, 1); geo.setAttribute('on', onA);
   const mat = new THREE.ShaderMaterial({
     uniforms: { uScale: { value: dpr }, uOpacity: { value: 1 }, uTime, uEH: { value: new THREE.Vector3() }, uEL: { value: new THREE.Vector3() }, uD: { value: 1 }, uCam: { value: new THREE.Vector3() } },
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    transparent: true, depthWrite: false, blending: THREE.NormalBlending, // markers, not light: overlaps must not add up into a glare
     vertexShader: LOGV + `attribute vec3 plo, acol; attribute float on; uniform float uScale, uD; uniform vec3 uEH, uEL, uCam; varying vec3 vC;
       void main(){
         vec3 rel = (position - uEH) + (plo - uEL);
@@ -47,7 +47,7 @@ export function makeHosts({ THREE, dpr = 1 }, systems) {
     const p = cam.position, u = mat.uniforms;
     for (let k = 0; k < 3; k++) { const [h, l] = split(F[k] + p.getComponent(k) * D); u.uEH.value.setComponent(k, h); u.uEL.value.setComponent(k, l); }
     u.uD.value = D; u.uCam.value.copy(p);
-    u.uOpacity.value = Math.min(1, Math.max(0, (6.3 - logD) / 1.2)) * .9;
+    u.uOpacity.value = Math.min(1, Math.max(0, (4.9 - logD) / .9)) * .9; // hosts lie within a few thousand ly: gone before they shrink to one blob
   }
   return { points, update, count: n, hide(i, off = true) { on[i] = off ? 0 : 1; onA.needsUpdate = true; } };
 }

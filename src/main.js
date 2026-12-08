@@ -93,9 +93,12 @@ function buildHeavy(o) {
   if (o.spiral) d = spiral(...o.spiral);
   else if (o.blob) d = blob(...o.blob);
   else if (o.kind === 'cluster') d = blob(5000, 71, [1, .9, .75], 1);
-  if (d) { o.gd = d; o.pm = starMat(dpr * (o.id === 'milkyway' ? .9 : 1.1)); add(new THREE.Points(toGeo(d), o.pm), inner); }
+  if (d) { // half-light radius (units of r) of the generated points: how concentrated they are, for the surface-brightness cap in frame()
+    const rr = new Float32Array(d.n); for (let i = 0; i < d.n; i++) rr[i] = Math.hypot(d.p[i * 3], d.p[i * 3 + 1], d.p[i * 3 + 2]);
+    rr.sort(); o.rh2 = rr[d.n >> 1] ** 2;
+    o.gd = d; o.pm = starMat(dpr * (o.id === 'milkyway' ? .9 : 1.1), 0); add(new THREE.Points(toGeo(d), o.pm), inner); } // opacity 0 until frame() sets the capped value (built after this frame's update)
   if (o.quint) {
-    o.pm = starMat(dpr * 1.1);
+    o.pm = starMat(dpr * 1.1, 0);
     [[0, 0, 0], [.35, 0, .2], [-.3, 0, .25], [.15, 0, -.35], [-.5, 0, -.3]].forEach((s, i) => add(new THREE.Points(toGeo(blob(2500, 80 + i, [1, .88, .7], .6, s, .25)), o.pm), inner));
   }
   if (o.kind !== 'cluster') { o.core = add(spr(glowT, '#ffe2b0', true, .45), inner); o.core.scale.set(.9, .9, 1); o.proc = [o.core]; }
@@ -442,7 +445,7 @@ function flyText(dn) {
 }
 
 app.dbg = () => ({ anim: !!fly, F, A: A && A.id, FL, logD, lastDn, free, near: nearest && nearest.id, hygD, focus: focus && focus.id, sel: app.sel && app.sel.id });
-window.deepfield = app;
+app.cam = cam; window.deepfield = app;
 /* ---------- starfield, exoplanet host stars, sky (loaded after the first frame) ---------- */
 const sysCache = new Map(), sysByObj = new Map();
 function ensureSystem(sys) {
@@ -523,7 +526,9 @@ async function addPost() {
       import('three/addons/postprocessing/ShaderPass.js')]);
     const c = new EffectComposer(ren);
     c.addPass(new RenderPass(scene, cam));
-    c.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), .85, .55, .32));
+    // bloom only what is brighter than display white (linear HDR > ~1: the Sun, glints, bright stars); a low threshold bloomed every lit
+    // surface and every pile of faint points, which washed out Earth and spread glare over the map
+    const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), .6, .4, .95); c.addPass(bloom); app.bloom = bloom;
     c.addPass(new OutputPass());
     grade = new ShaderPass(GradeShader); c.addPass(grade);
     comp = c; size();
@@ -573,8 +578,11 @@ function frame(now) {
     rel[0] = rx; rel[1] = ry; rel[2] = rz;
     const x = rx / D, y = ry / D, z = rz / D;
     o.g.position.set(x, y, z); o.fx.position.set(x, y, z); o.g.scale.setScalar(o.unit / D); o.rp[0] = x; o.rp[1] = y; o.rp[2] = z;
-    const app_ = (o.r / D) / th * H / 2; o.app = app_;
-    const lay = layers[o.layer] !== false; o.g.visible = lay && (!o.vr || o.vr / D / th * H > .4); o.fx.visible = lay; if (!lay) continue;
+    // true apparent radius in px, from the object's real distance to the eye (not the focus distance D), so far objects
+    // near the line of sight are not treated as big ones and their additive points/glows cannot pile up into a glare
+    const ex = x - cam.position.x, ey = y - cam.position.y, ez = z - cam.position.z, de_ = Math.max(Math.sqrt(ex * ex + ey * ey + ez * ez), 1e-12);
+    const app_ = (o.r / D) / de_ / th * H / 2; o.app = app_;
+    const lay = layers[o.layer] !== false; o.g.visible = lay && (!o.vr || o.vr / D / de_ / th * H > .4); o.fx.visible = lay; if (!lay) continue;
     if (free && o.kind !== 'region') { // nearest surface for speed, anchoring and collisions
       const d = Math.sqrt(rx * rx + ry * ry + rz * rz), sf_ = SOLID[o.kind];
       const de = sf_ ? d - (o.r * sf_ + 3.2e-16) : o.kind === 'galaxy' ? Math.max(d - o.r, 5) : Math.max(d - o.r, o.r * .05);
@@ -585,13 +593,15 @@ function frame(now) {
     if (o.spin) o.spin.rotation.y += dt * (o.period > .5 ? 6.283 / o.period : 6);
     if (o.tail) { const r = Math.hypot(o.pos[0], o.pos[1], o.pos[2]) / AU_, L = r > 5 ? 0 : 1.8e6 / Math.max(r * r, .3); o.tail.visible = L > 0; if (L) { o.tail.scale.set(L * .15, L, L * .15); _v.set(o.pos[0], o.pos[1], o.pos[2]).normalize(); o.tail.quaternion.setFromUnitVectors(_down, _v); } }
     if (o.mesh && app_ > 1) { o.mesh.rotation.y += dt * (o.kind === 'sun' ? .01 : .04); if (o.cloud) o.cloud.rotation.y += dt * .05; }
-    if (o.stars) o.stars.material.uniforms.uOpacity.value = cl(app_ / 30, 0, 1) * .9;
-    if (o.pm) { o.pm.uniforms.uOpacity.value = cl(app_ / 25, 0, 1) * .95 * (o.photo ? .2 : 1); o.g.visible = app_ > .6; }
+    if (o.stars) o.stars.material.uniforms.uOpacity.value = Math.min(cl(app_ / 30, 0, 1), app_ * app_ / 2000) * .9; // same surface-brightness cap as galaxies (400 pts, rh2 ~.02)
+    // constant surface brightness: per-point opacity scales with the on-screen half-light area over the point count (~3 overlaps/px), so a small
+    // distant galaxy is as bright per pixel as a near one instead of stacking thousands of additive points into a few pixels
+    if (o.pm) { o.pm.uniforms.uOpacity.value = Math.min(cl(app_ / 25, 0, 1), 9.4 * app_ * app_ * (o.rh2 || .06) / (o.gd ? o.gd.n : 12500)) * .95 * (o.photo ? .2 : 1); o.g.visible = app_ > .6; }
     if (o.disc && !o.photo) o.disc.material.opacity = o.id === 'milkyway' ? cl((logD - 3.4) / 1.2, 0, 1) * .85 : cl(app_ / 10, 0, 1) * .85;
     if (o.glow) {
       const K = o.kind;
-      let op = K === 'star' || K === 'sun' || K === 'pulsar' ? (app_ < 3 ? 1 : cl(1.1 - app_ / 40, .2, 1)) : K === 'bh' ? cl(1 - app_ / 20, 0, 1) : K === 'planet' || K === 'moon' || K === 'craft' || K === 'comet' ? (app_ < 4 ? 1 : 0) : cl(1 - app_ / 60, 0, 1);
-      if (D > o.vmax * 3 && K !== 'galaxy' && K !== 'deep') op = 0;
+      let op = K === 'star' || K === 'sun' || K === 'pulsar' ? (app_ < 3 ? 1 : cl(1.1 - app_ / 40, .2, 1)) : K === 'bh' ? cl(1 - app_ / 20, 0, 1) : K === 'planet' || K === 'moon' || K === 'craft' || K === 'comet' ? (app_ < 4 ? 1 : 0) : cl(1 - app_ / (K === 'galaxy' ? 15 : 60), 0, 1); // a galaxy's own points/disc take over from its glow once it is a few px wide
+      if (K !== 'galaxy' && K !== 'deep') op *= cl((o.vmax * 3 - D) / (o.vmax * 1.5), 0, 1); // fade out (was a hard cut at 3x vmax)
       if (K === 'nebula' || K === 'cluster') op *= cl(app_ / 1.5, 0, 1); // tiny far nebulae/clusters must not pile up into a glare
       o.glow.material.opacity = op; o.fx.visible = op > .01;
     }
