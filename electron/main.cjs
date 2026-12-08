@@ -21,6 +21,8 @@ function create() {
   win.loadURL('app://deepfield/index.html');
 }
 
+app.commandLine.appendSwitch('force_high_performance_gpu'); // laptops with two GPUs: use the fast one
+
 app.whenReady().then(() => {
   protocol.handle('app', req => {
     let p = decodeURIComponent(new URL(req.url).pathname);

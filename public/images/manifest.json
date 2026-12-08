@@ -1,1 +1,162 @@
-{}
+{
+ "orion": {
+  "file": "orion.jpg",
+  "credit": "NASA, ESA, M. Robberto (STScI/ESA) and the Hubble Space Telescope Orion Treasury Project Team — ESA/Hubble (CC BY 4.0)"
+ },
+ "crab": {
+  "file": "crab.jpg",
+  "credit": "NASA, ESA, A. Loll/J. Hester (Arizona State University); acknowledgement: D. De Martin (ESA/Hubble) — ESA/Hubble (CC BY 4.0)"
+ },
+ "pillars": {
+  "file": "pillars.jpg",
+  "credit": "NASA, ESA/Hubble and the Hubble Heritage Team — ESA/Hubble (CC BY 4.0)"
+ },
+ "carina": {
+  "file": "carina.jpg",
+  "credit": "NASA, ESA, N. Smith (UC Berkeley) and the Hubble Heritage Team (STScI/AURA) — ESA/Hubble (CC BY 4.0)"
+ },
+ "omegacen": {
+  "file": "omegacen.jpg",
+  "credit": "NASA, ESA and the Hubble Heritage Team (STScI/AURA); acknowledgement: A. Cool (SFSU), J. Anderson (STScI) — ESA/Hubble (CC BY 4.0)"
+ },
+ "m51": {
+  "file": "m51.jpg",
+  "credit": "NASA, ESA, S. Beckwith (STScI) and the Hubble Heritage Team (STScI/AURA) — ESA/Hubble (CC BY 4.0)"
+ },
+ "m101": {
+  "file": "m101.jpg",
+  "credit": "ESA & NASA; K.D. Kuntz (GSFC), F. Bresolin (Univ. of Hawaii), J. Trauger (JPL), J. Mould (NOAO), Y.-H. Chu (UIUC); processing D. De Martin (ESA/Hubble); CFHT/J.-C. Cuillandre/Coelum; NOAO/AURA/NSF — ESA/Hubble (CC BY 4.0)"
+ },
+ "stephan": {
+  "file": "stephan.jpg",
+  "credit": "NASA, ESA, CSA, STScI — ESA/Webb (CC BY 4.0)"
+ },
+ "southring": {
+  "file": "southring.jpg",
+  "credit": "NASA, ESA, CSA, STScI and the Webb ERO Production Team — ESA/Webb (CC BY 4.0)"
+ },
+ "cartwheel": {
+  "file": "cartwheel.jpg",
+  "credit": "NASA, ESA, CSA, STScI — ESA/Webb (CC BY 4.0)"
+ },
+ "tarantula": {
+  "file": "tarantula.jpg",
+  "credit": "NASA, ESA, CSA, STScI — ESA/Webb (CC BY 4.0)"
+ },
+ "ring": {
+  "file": "ring.jpg",
+  "credit": "NASA, ESA and C. Robert O’Dell (Vanderbilt University) — ESA/Hubble (CC BY 4.0)"
+ },
+ "casa": {
+  "file": "casa.jpg",
+  "credit": "NASA, ESA, CSA, D. Milisavljevic (Purdue), T. Temim (Princeton), I. De Looze (UGent), J. DePasquale (STScI) — ESA/Webb (CC BY 4.0)"
+ },
+ "horsehead": {
+  "file": "horsehead.jpg",
+  "credit": "NASA, ESA and the Hubble Heritage Team (AURA/STScI) — ESA/Hubble (CC BY 4.0)"
+ },
+ "cena": {
+  "file": "cena.jpg",
+  "credit": "NASA, ESA, CSA, STScI; image processing A. Pagan, J. DePasquale (STScI), M. Garcia Marin (ESA) — ESA/Webb (CC BY 4.0)"
+ },
+ "antennae": {
+  "file": "antennae.jpg",
+  "credit": "NASA, ESA and the Hubble Heritage Team (STScI/AURA)-ESA/Hubble Collaboration; acknowledgement: B. Whitmore (STScI), J. Long (ESA/Hubble) — ESA/Hubble (CC BY 4.0)"
+ },
+ "m104": {
+  "file": "m104.jpg",
+  "credit": "NASA/ESA and the Hubble Heritage Team (STScI/AURA) — ESA/Hubble (CC BY 4.0)"
+ },
+ "cateye": {
+  "file": "cateye.jpg",
+  "credit": "ESA, NASA, HEIC and the Hubble Heritage Team (STScI/AURA) — ESA/Hubble (CC BY 4.0)"
+ },
+ "butterfly": {
+  "file": "butterfly.jpg",
+  "credit": "NASA, ESA and the Hubble SM4 ERO Team — ESA/Hubble (CC BY 4.0)"
+ },
+ "veil": {
+  "file": "veil.jpg",
+  "credit": "NASA, ESA, Hubble Heritage Team — ESA/Hubble (CC BY 4.0)"
+ },
+ "bubble": {
+  "file": "bubble.jpg",
+  "credit": "NASA, ESA, Hubble Heritage Team — ESA/Hubble (CC BY 4.0)"
+ },
+ "ngc346": {
+  "file": "ngc346.jpg",
+  "credit": "NASA, ESA, A. James (STScI) — ESA/Hubble (CC BY 4.0)"
+ },
+ "ngc3603": {
+  "file": "ngc3603.jpg",
+  "credit": "NASA, ESA and W. Brandner (MPIA), B. Rochau (MPIA), A. Stolte (Univ. of Cologne) — ESA/Hubble (CC BY 4.0)"
+ },
+ "47tuc": {
+  "file": "47tuc.jpg",
+  "credit": "NASA, ESA and the Hubble Heritage (STScI/AURA)-ESA/Hubble Collaboration; acknowledgement: J. Mack (STScI), G. Piotto (Univ. of Padova) — ESA/Hubble (CC BY 4.0)"
+ },
+ "m8": {
+  "file": "m8.jpg",
+  "credit": "NASA, ESA, STScI — ESA/Hubble (CC BY 4.0)"
+ },
+ "m82": {
+  "file": "m82.jpg",
+  "credit": "NASA, ESA and the Hubble Heritage Team (STScI/AURA); acknowledgement: J. Gallagher (Univ. of Wisconsin), M. Mountain (STScI), P. Puxley (NSF) — ESA/Hubble (CC BY 4.0)"
+ },
+ "m81": {
+  "file": "m81.jpg",
+  "credit": "NASA, ESA and the Hubble Heritage Team (STScI/AURA); acknowledgement: A. Zezas, J. Huchra (CfA) — ESA/Hubble (CC BY 4.0)"
+ },
+ "m83": {
+  "file": "m83.jpg",
+  "credit": "NASA, ESA and the Hubble Heritage Team (STScI/AURA); acknowledgement: W. Blair (Johns Hopkins University) — ESA/Hubble (CC BY 4.0)"
+ },
+ "m13": {
+  "file": "m13.jpg",
+  "credit": "NASA, ESA and the Hubble Heritage Team (STScI/AURA) — ESA/Hubble (CC BY 4.0)"
+ },
+ "m64": {
+  "file": "m64.jpg",
+  "credit": "NASA/ESA and the Hubble Heritage Team (AURA/STScI) — ESA/Hubble (CC BY 4.0)"
+ },
+ "ngc1300": {
+  "file": "ngc1300.jpg",
+  "credit": "NASA, ESA and the Hubble Heritage Team (STScI/AURA) — ESA/Hubble (CC BY 4.0)"
+ },
+ "northamerica": {
+  "file": "northamerica.jpg",
+  "credit": "D. De Martin (ESA/Hubble), the ESA/ESO/NASA Photoshop FITS Liberator and Digitized Sky Survey 2 — ESA/Hubble (CC BY 4.0)"
+ },
+ "triangulum": {
+  "file": "triangulum.jpg",
+  "credit": "NASA, ESA, M. Durbin, J. Dalcanton and B. F. Williams (University of Washington) — ESA/Hubble (CC BY 4.0)"
+ },
+ "andromeda": {
+  "file": "andromeda.jpg",
+  "credit": "NASA/JPL-Caltech (GALEX)"
+ },
+ "helix": {
+  "file": "helix.jpg",
+  "credit": "NASA/JPL-Caltech (GALEX)"
+ },
+ "rosette": {
+  "file": "rosette.jpg",
+  "credit": "NASA/JPL-Caltech/Univ. of Arizona (Spitzer)"
+ },
+ "m74": {
+  "file": "m74.jpg",
+  "credit": "NASA/JPL-Caltech/UCLA (WISE)"
+ },
+ "ngc253": {
+  "file": "ngc253.jpg",
+  "credit": "NASA/JPL-Caltech/UCLA (WISE)"
+ },
+ "m17": {
+  "file": "m17.jpg",
+  "credit": "NASA/JPL-Caltech/Univ. of Wisconsin (WISE)"
+ },
+ "smc": {
+  "file": "smc.jpg",
+  "credit": "ESA/NASA/JPL-Caltech/CSIRO/NANTEN2/C. Clark (STScI) (Herschel, Planck, IRAS, COBE)"
+ }
+}
