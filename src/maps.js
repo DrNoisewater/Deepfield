@@ -62,7 +62,7 @@ export const MAPS = {
   triton: { color: L4('triton'), credit: 'NASA / JPL / USGS / Paul Schenk, LPI (Voyager 2 global colour map PIA18668; unseen north filled neutral; longitude origin unverified)', license: 'Public domain (NASA)', page: 'https://photojournal.jpl.nasa.gov/catalog/PIA18668' },
   io: { color: L4('io'), credit: 'NASA / JPL / University of Arizona (Galileo SSI global colour mosaic PIA00585, recentred to 0 deg longitude; polar caps beyond about 57 deg filled)', license: 'Public domain (NASA)', page: 'https://photojournal.jpl.nasa.gov/catalog/PIA00585' },
   phoebe: { color: L2('phoebe'), credit: 'NASA / JPL / SSI (Cassini ISS map of Phoebe, PIA07775, cropped; unseen areas filled)', license: 'Public domain (NASA)', page: 'https://photojournal.jpl.nasa.gov/catalog/PIA07775' },
-  europa: { color: { 2048: WE }, credit: 'USGS / NASA PDS (Voyager and Galileo SSI global mosaic)', license: 'Public domain (USGS/NASA)',
+  europa: { color: L4('europa'), credit: 'USGS / NASA PDS (Voyager and Galileo SSI global mosaic, greyscale)', license: 'Public domain (USGS/NASA)',
     page: 'https://commons.wikimedia.org/wiki/File:Europa_Voyager_GalileoSSI_global_mosaic.jpg' },
 };
 
