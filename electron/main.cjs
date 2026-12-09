@@ -22,6 +22,7 @@ function create() {
 }
 
 app.commandLine.appendSwitch('force_high_performance_gpu'); // laptops with two GPUs: use the fast one
+app.commandLine.appendSwitch('enable-features', 'WebXR,OpenXR'); // in-app VR through the PC's OpenXR runtime, where this Electron build has it
 
 app.whenReady().then(() => {
   protocol.handle('app', req => {

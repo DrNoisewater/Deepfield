@@ -752,6 +752,9 @@ function frame(now) {
     // close-ups: fade the line when it is huge on screen (a straight line across the view) or passes right by the eye
     const rad = r.size / D, gap = Math.abs(Math.hypot(cx - cam.position.x, cy - cam.position.y, cz - cam.position.z) - rad) / rad;
     r.line.material.opacity = cl(px / 60, 0, 1) * cl((6e3 - px) / 4e3, 0, 1) * cl(gap / .12, 0, 1) * (r.o === app.sel ? .9 : .4);
+    // the few enormous orbits (Sedna, Hale-Bopp: hundreds of AU) only when they fit on screen or are selected; from inside them
+    // their near parts sweep past the eye as long straight lines
+    if (r.size > 150 * AU_ && r.o !== app.sel) r.line.material.opacity *= cl((H * .8 - px) / (H * .3), 0, 1);
     if (r.line.material.opacity < .004) r.line.visible = false;
   }
   if (heavy.length) { heavy.sort((a, b) => (b.app || 0) - (a.app || 0)); buildHeavy(heavy.shift()); }
