@@ -54,14 +54,15 @@ function want(win, key, url, pri, fn) {
   const nj = { key, url, pri, prep: TILE_SRC[key.slice(0, key.indexOf('/'))]?.nodata ? clearBlack : null, cbs: [{ win, fn }] }; waiting.set(key, nj); queue.push(nj); pump();
 }
 
-// no-data pixels (pure black, JPEG noise included) -> transparent, so the base map shows through there
+// no-data pixels (pure black) -> transparent, on tiles that are largely black (open sea); scattered black pixels are shadows -> transparent, so the base map shows through there
 const scratch = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(TS, TS) : null, sctx = scratch?.getContext('2d', { willReadFrequently: true });
 function clearBlack(bmp) {
   if (!sctx) return bmp;
   sctx.clearRect(0, 0, TS, TS); sctx.drawImage(bmp, 0, 0, TS, TS);
   const im = sctx.getImageData(0, 0, TS, TS), a = im.data; let n = 0;
-  for (let i = 0; i < a.length; i += 4) if (a[i] < 7 && a[i + 1] < 7 && a[i + 2] < 7) { a[i + 3] = 0; n++; }
-  if (!n) return bmp;
+  for (let i = 0; i < a.length; i += 4) if (a[i] < 3 && a[i + 1] < 3 && a[i + 2] < 3) n++;
+  if (n < TS * TS * .15) return bmp; // a few black pixels are deep mountain shadows, not missing data: keep the tile as it is
+  for (let i = 0; i < a.length; i += 4) if (a[i] < 3 && a[i + 1] < 3 && a[i + 2] < 3) a[i + 3] = 0;
   bmp.close?.(); sctx.putImageData(im, 0, 0); return createImageBitmap(scratch);
 }
 

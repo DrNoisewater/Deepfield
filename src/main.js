@@ -1,4 +1,5 @@
 // Deepfield: scene, camera, smooth log-scale zoom and the render loop.
+import { uvDir } from './terrain.js';
 import * as THREE from 'three';
 import { P, cl } from './util.js';
 import { makeCatalog } from './catalog.js';
@@ -294,7 +295,10 @@ let sf = null, hosts = null, hostSys = [], sky = null;
 // while zoomed out and the screen speed stays even. No phase boundaries, so no stop-and-go; smootherstep eases both ends.
 // planets and moons: down to aircraft height (1.5e-4 radii: Earth ~1 km, Moon ~260 m), so the zoom-in surface tiles are reachable;
 // others keep a margin
-const minLogOf = o => SOLID[o.kind] ? Math.log10(o.r * (o.kind === 'planet' || o.kind === 'moon' ? 1.00015 : Math.max(1.3, SOLID[o.kind]))) : -10;
+// (o.groundH: terrain height under the camera in radii, from terrain.js, so the floor rides over mountains)
+// planet and moon meshes are drawn 1.0003x (circumscribing the facets): heights and altitudes count from that surface
+const surfK = o => o.kind === 'planet' || o.kind === 'moon' ? 1.0003 : 1;
+const minLogOf = o => SOLID[o.kind] ? Math.log10(o.r * (o.kind === 'planet' || o.kind === 'moon' ? 1.0003 * (1.00015 + (o.groundH || 0)) : Math.max(1.3, SOLID[o.kind]))) : -10;
 const sstep = k => k * k * k * (k * (k * 6 - 15) + 10);
 function flyTo(o) {
   if (free) setFly(false, true);
@@ -321,7 +325,7 @@ const minLog = () => focus ? minLogOf(focus) : -10;
 // down to the ground; drags move the ground at about cursor speed; the view tilts toward the horizon on the way down (near = 0 above
 // ~0.3 radii, 1 below ~0.003). Shift+drag: sideways turns the heading, up/down changes the tilt (also PageUp/PageDown, Shift+arrows).
 let head = 0, tiltAdj = 0, tilt = 0, nearK = 0;
-const solidR = () => focus && SOLID[focus.kind] ? focus.r : 0;
+const solidR = () => focus && SOLID[focus.kind] ? focus.r * surfK(focus) : 0;
 const altR = L => { const r = solidR(); return r ? Math.max(10 ** L / r - 1, 1e-9) : 1e9; }; // altitude above the surface, in radii
 function zoomBy(f) {
   const r = solidR(); if (!r) { tLogD += f; return; }
@@ -506,7 +510,14 @@ function flyText(dn) {
 
 app.dbg = () => ({ anim: !!fly, F, A: A && A.id, FL, logD, lastDn, free, near: nearest && nearest.id, hygD, focus: focus && focus.id, sel: app.sel && app.sel.id });
 // debug: jump straight to a view of the current focus (yaw/pitch radians, alt in radii above the surface)
-app.view = ({ yaw: y = yaw, pitch: p = pitch, alt, head: h = head } = {}) => { user(); yaw = y; pitch = p; head = h; if (alt != null && solidR()) logD = tLogD = Math.log10(solidR() * (1 + alt)); };
+app.view = ({ yaw: y = yaw, pitch: p = pitch, alt, head: h = head, lat, lon } = {}) => {
+  user(); yaw = y; pitch = p; head = h;
+  if (lat != null && focus?.mesh) { // body-fixed lat/lon -> eye direction
+    const d = uvDir((lon + 180) / 360, (lat + 90) / 180, new THREE.Vector3()); focus.mesh.updateMatrixWorld();
+    d.transformDirection(focus.mesh.matrixWorld); yaw = Math.atan2(d.x, d.z); pitch = Math.asin(cl(d.y, -1, 1));
+  }
+  if (alt != null && solidR()) logD = tLogD = Math.log10(solidR() * (1 + alt));
+};
 app.cam = cam; window.deepfield = app;
 /* ---------- starfield, exoplanet host stars, sky (loaded after the first frame) ---------- */
 const sysCache = new Map(), sysByObj = new Map();
@@ -628,7 +639,7 @@ function frame(now) {
   if (free) {
     stepFree(dt); tLogD = cl(Math.log10(Math.max(lastDn, 1e-17) * 3), -16.5, 11.3); logD += (tLogD - logD) * Math.min(1, dt * 5);
   } else if (fly) stepFly(dt);
-  else { if (focus) { A = focus; FL[0] = FL[1] = FL[2] = 0; } tLogD = cl(tLogD, minLog(), 11.3); logD += (tLogD - logD) * Math.min(1, dt * 7); }
+  else { if (focus) { A = focus; FL[0] = FL[1] = FL[2] = 0; } tLogD = cl(tLogD, minLog(), 11.3); logD += (tLogD - logD) * Math.min(1, dt * 7); logD = Math.max(logD, minLog()); }
   { const k = cl((Math.log10(.3) - Math.log10(altR(logD))) / 2, 0, 1); nearK = k * k * (3 - 2 * k); }
   if (fly) { head = Math.atan2(Math.sin(head), Math.cos(head)); const k = Math.min(1, dt * 2.5); head -= head * k; tiltAdj -= tiltAdj * k; } // level out on a fly-to
   tilt = cl(nearK * (1.2 + tiltAdj), 0, 1.45);
