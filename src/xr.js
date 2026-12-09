@@ -357,19 +357,25 @@ export function makeXR({ ren, scene, cam, app }) {
     document.body.classList.remove('xr'); app.onXR?.(false);
   });
   let mode = 'immersive-vr';
-  async function enter(m) {
+  async function enter(m, fallback) {
     if (st.on) { xr.getSession()?.end(); return; }
     mode = m;
     try {
       const s = await navigator.xr.requestSession(m, { optionalFeatures: ['local-floor', 'hand-tracking', 'layers'] });
       await xr.setSession(s);
-    } catch (e) { console.warn('XR session failed', e); alert('Could not start ' + (m === 'immersive-ar' ? 'passthrough' : 'VR') + ': ' + (e.message || e)); }
+    } catch (e) { console.warn('XR session failed', e); if (fallback) { fallback(); return; } alert('Could not start ' + (m === 'immersive-ar' ? 'passthrough' : 'VR') + ': ' + (e.message || e)); }
   }
   // buttons: shown only where a headset session is possible; in the desktop app, offer the browser version instead
   (async () => {
     const bar = document.querySelector('#apod'); if (!bar) return;
     const mk = (txt, title, f) => { const b = document.createElement('button'); b.className = 'btn'; b.textContent = txt; b.title = title; b.onclick = f; bar.after(b); return b; };
-    if (/Electron/.test(navigator.userAgent)) { mk('VR', 'Open the browser version for VR headsets', () => window.open(PAGES, '_blank')); return; }
+    // desktop app: one click into the headset when this build has WebXR and a PC VR runtime is running (Quest Link / Air Link,
+    // SteamVR); otherwise open the browser version
+    if (/Electron/.test(navigator.userAgent)) {
+      const ok = navigator.xr && await navigator.xr.isSessionSupported('immersive-vr').catch(() => false);
+      mk('VR', ok ? 'Enter VR (PC headset)' : 'Open the browser version for VR headsets', ok ? () => enter('immersive-vr', () => window.open(PAGES, '_blank')) : () => window.open(PAGES, '_blank'));
+      return;
+    }
     if (!navigator.xr) return;
     const [vr, ar] = await Promise.all(['immersive-vr', 'immersive-ar'].map(m => navigator.xr.isSessionSupported(m).catch(() => false)));
     if (ar) mk('Passthrough', 'Mixed reality: the universe in your room', () => enter('immersive-ar'));

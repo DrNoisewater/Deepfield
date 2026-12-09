@@ -16,6 +16,7 @@ import { loadMapTier, qualityFor, MAPS } from './maps.js';
 import { eqToScene } from './astro.js';
 import { uTime } from './shaders.js';
 import { TILE_SRC, TileDetail } from './tiles.js';
+import { TERRAIN_SRC, Terrain } from './terrain.js';
 import { KM } from './util.js';
 
 const LOGV = '#include <common>\n#include <logdepthbuf_pars_vertex>\n';
@@ -177,7 +178,13 @@ export const addOccluder = o => { if (o?.id) reg.set(o.id, o); };
 
 /* ---------- shaders ---------- */
 const SURF_V = LOGV + `varying vec2 vUv; varying vec3 vNo, vNw; varying mat3 vR;
+#ifdef TERRAIN
+attribute vec3 tN; varying vec3 vTn, vPw; // terrain patch: slope normal and true (raised) position, world-rotated, in radii
+#endif
 void main(){ vUv = uv; vNo = normal; mat3 mm = mat3(modelMatrix); vR = mat3(normalize(mm[0]), normalize(mm[1]), normalize(mm[2])); vNw = vR*normal;
+  #ifdef TERRAIN
+    vTn = vR*tN; vPw = vR*position;
+  #endif
   gl_Position = projectionMatrix*viewMatrix*modelMatrix*vec4(position,1.);
   #include <logdepthbuf_vertex>
 }`;
@@ -195,6 +202,12 @@ uniform sampler2D tLive; uniform float uLive;
 #endif
 uniform float uSunAng, uCloudOff, uCloudH, uBump, uNormScale, uWrap, uLimb, uNightGain, uTwi;
 varying vec2 vUv; varying vec3 vNo, vNw; varying mat3 vR;
+#ifdef TERRAIN
+varying vec3 vTn, vPw;
+#endif
+#ifdef TERRAIN_HOLE
+uniform vec4 uHole; // coarse terrain: skip the square the fine patch covers (u0, v0, du, dv)
+#endif
 float lum(vec3 c){ return dot(c, vec3(.3,.59,.11)); }
 // analytic sphere shadow with a penumbra from the sun's angular size
 float occl(vec3 P, vec4 o){
@@ -210,9 +223,9 @@ vec2 dirUv(vec3 d){ return vec2(fract(atan(d.z, -d.x)/6.2831853), 1. - acos(clam
 #define CLEAR 0.
 #endif
 #ifdef DETAIL
-uniform sampler2D tDetail; uniform vec4 uDRect; uniform vec2 uDAmt; uniform float uClear; // rect = (u0, vBottom, du, dv); amt = (strength, base-map lod in the detail texture)
+uniform sampler2D tDetail, tDetail2; uniform vec4 uDRect, uDRect2; uniform vec2 uDAmt, uDAmt2; uniform float uClear; // 2: the coarse, 32x wider window // rect = (u0, vBottom, du, dv); amt = (strength, base-map lod in the detail texture)
 // Detail layer: keep the base map's colour and low frequencies, add the tile mosaic's high-frequency luminance (ratio to its own blur).
-vec3 detailAlb(vec3 base, vec2 uv, vec2 dx, vec2 dy){
+vec3 detailOne(sampler2D tDetail, vec4 uDRect, vec2 uDAmt, vec3 base, vec2 uv, vec2 dx, vec2 dy){
   if (uDAmt.x <= 0.) return base;
   vec2 t = vec2(fract(uv.x - uDRect.x)/uDRect.z, (uv.y - uDRect.y)/uDRect.w);
   vec2 e = min(t, 1. - t); float w = smoothstep(0., .12, min(e.x, e.y));
@@ -239,11 +252,18 @@ float ringShadow(vec3 P){
 #endif
 void main(){
   #include <logdepthbuf_fragment>
+  #ifdef TERRAIN_HOLE
+    if (uHole.z > 0.) { vec2 th = vec2(fract(vUv.x - uHole.x)/uHole.z, (vUv.y - uHole.y)/uHole.w); if (th.x > 0. && th.x < 1. && th.y > 0. && th.y < 1.) discard; }
+  #endif
   vec2 dx = dFdx(vUv), dy = dFdy(vUv);
   vec3 N0 = normalize(vNw), V = normalize(uCam - N0);
+  #ifdef TERRAIN
+    V = normalize(uCam - vPw);
+  #endif
   vec3 alb = texture2D(tColor, vUv).rgb, N = N0;
   #ifdef DETAIL
-    alb = detailAlb(alb, vUv, dx, dy);
+    alb = detailOne(tDetail2, uDRect2, uDAmt2, alb, vUv, dx, dy); // coarse wide window first, the sharp one on top
+    alb = detailOne(tDetail, uDRect, uDAmt, alb, vUv, dx, dy);
   #endif
   float liveCov = 0.;
   #ifdef LIVE
@@ -264,6 +284,9 @@ void main(){
       no = normalize(On - uBump*(T*hx + B*hy));
     #endif
     N = normalize(vR*no);
+  #endif
+  #ifdef TERRAIN
+    N = normalize(N + normalize(vTn) - N0); // tilt by the terrain slope
   #endif
   float ndlG = dot(N0, uL), ndl = dot(N, uL), mu = max(dot(N0, V), 0.);
   #ifdef AIRLESS
@@ -334,6 +357,9 @@ void main(){
   vec2 ta = rs(ro, rd, uRa); if (ta.y < 0.) discard;
   float t0 = max(ta.x, 0.), t1 = ta.y;
   vec2 tp = rs(ro, rd, 1.); if (tp.x > 0. && tp.x < t1) t1 = tp.x;
+  // seen from inside (low flight) the space-view tuning (thick, bright haze) washes the ground out: thin the haze and brighten
+  // the blue sky toward the ground (fi: 0 at the top of the atmosphere, 1 at the surface)
+  float fi = clamp((uRa - length(ro))/(uRa - 1.), 0., 1.), kM = mix(1., .12, fi), kR = mix(1., 2.2, fi);
   float dt = (t1 - t0)/10., odR = 0., odM = 0.; vec3 sR = vec3(0.), sM = vec3(0.);
   for (int i = 0; i < 10; i++){
     vec3 p = ro + rd*(t0 + (float(i) + .5)*dt);
@@ -341,13 +367,13 @@ void main(){
     vec2 tg = rs(p, uL, 1.); if (tg.x > 0. && tg.y > 0.) continue;          // planet shadow
     float ls = rs(p, uL, uRa).y/4., lR = 0., lM = 0.;
     for (int j = 0; j < 4; j++){ float hq = length(p + uL*(float(j) + .5)*ls) - 1.; lR += exp(-hq/uHR)*ls; lM += exp(-hq/uHM)*ls; }
-    vec3 att = exp(-(uBR*(odR + lR) + uBM*1.1*(odM + lM)));
+    vec3 att = exp(-(uBR*(odR + lR) + uBM*kM*1.1*(odM + lM)));
     sR += att*dR; sM += att*dM;
   }
   float mu = dot(rd, uL), g2 = uG*uG;
   float pr = .0596831*(1. + mu*mu), pm = .119366*(1. - g2)*(1. + mu*mu)/((2. + g2)*pow(max(1. + g2 - 2.*uG*mu, 1e-4), 1.5));
-  vec3 col = uSun*uGain*(sR*uBR*pr + sM*uBM*pm)*3.14159;
-  vec3 tr = exp(-(uBR*odR + uBM*1.1*odM));
+  vec3 col = uSun*uGain*(sR*uBR*pr*kR + sM*uBM*kM*pm)*3.14159;
+  vec3 tr = exp(-(uBR*odR + uBM*kM*1.1*odM));
   gl_FragColor = vec4(col, 1. - dot(tr, vec3(.2,.6,.2)));
   ${OUT}
 }`;
@@ -464,6 +490,7 @@ function sharedUniforms(cfg, id) {
     uWrap: { value: cfg.wrap || 0 }, uLimb: { value: cfg.limb || 0 }, uNightGain: { value: 1.5 }, uTwi: { value: cfg.twi ? 1 : 0 },
     tLive: { value: dummy }, uLive: { value: 0 }, uEarthDir: { value: v3(1, 0, 0) },
     tDetail: { value: dummy }, uDRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uDAmt: { value: new THREE.Vector2(0, 0) }, uClear: { value: 0 },
+    tDetail2: { value: dummy }, uDRect2: { value: new THREE.Vector4(0, 0, 1, 1) }, uDAmt2: { value: new THREE.Vector2(0, 0) },
     uTime, uGain: { value: 2.1 }, uSat: { value: 1 },
   };
 }
@@ -529,7 +556,7 @@ async function loadSurface(S) {
   if (S.tex.clouds) { U.tCloud.value = S.tex.clouds; defs.CLOUDS = 1; }
   if (cfg.live) defs.LIVE = 1;
   if (cfg.airless) defs.AIRLESS = 1;
-  if (TILE_SRC[id] && typeof document !== 'undefined') { defs.DETAIL = 1; if (TILE_SRC[id].color) defs.DETAIL_COLOR = 1; S.detail = new TileDetail(id, S.aniso); }
+  if (TILE_SRC[id] && typeof document !== 'undefined') { defs.DETAIL = 1; if (TILE_SRC[id].color) defs.DETAIL_COLOR = 1; S.detail = new TileDetail(id, S.aniso); S.detail2 = new TileDetail(id, S.aniso); }
   let ringTex = null;
   if (cfg.ring) {
     const rb = await loadMapTier(id, 'ring', 2048);
@@ -650,9 +677,14 @@ function frame(S, dt, c2) {
         // screen px per radian of ground under the camera (not the disc's apparent radius, which stops growing near the surface)
         const alt = Math.max(l - 1, 1e-6), ground = c2.app_ * l / alt;
         clear = Math.min(1, Math.max(0, (.03 - alt) / .022)); // clouds clear between ~190 km and ~50 km up (Earth)
-        r = S.detail.update(((Math.atan2(_d.z, -_d.x) / (2 * PI)) % 1 + 1) % 1, 1 - Math.acos(Math.max(-1, Math.min(1, _d.y))) / PI, ground, sizeOf(S.tex.color)[0]);
+        const uu = ((Math.atan2(_d.z, -_d.x) / (2 * PI)) % 1 + 1) % 1, vv = 1 - Math.acos(Math.max(-1, Math.min(1, _d.y))) / PI;
+        r = S.detail.update(uu, vv, ground, sizeOf(S.tex.color)[0]);
+        // a second window 5 levels coarser (32x wider) once the sharp one is that deep: fills the view out toward the horizon
+        const r2 = Math.log2(PI * 2 * ground / 512) > 8.5 ? S.detail2.update(uu, vv, ground / 32, sizeOf(S.tex.color)[0]) : (S.detail2.update(0, 0, 0, 1), null);
+        if (r2) { U.tDetail2.value = r2.tex; U.uDRect2.value.set(...r2.rect); U.uDAmt2.value.set(r2.amt, r2.lod); } else U.uDAmt2.value.x = 0;
+        if (TERRAIN_SRC[o.id] && S.mat.isShaderMaterial) { (S.terrain ||= new Terrain(o.id, o.mesh)).update(uu, vv, alt, S.mat); o.groundH = S.terrain.ground; }
       }
-    } else S.detail.update(0, 0, 0, 1);
+    } else { S.detail.update(0, 0, 0, 1); S.detail2.update(0, 0, 0, 1); U.uDAmt2.value.x = 0; if (S.terrain) { S.terrain.update(0, 0, 1, S.mat); o.groundH = 0; } }
     U.uClear.value = clear * clear * (3 - 2 * clear);
     if (r) { U.tDetail.value = r.tex; U.uDRect.value.set(...r.rect); U.uDAmt.value.set(r.amt, r.lod); } else U.uDAmt.value.x = 0;
   }
