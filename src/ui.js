@@ -443,6 +443,15 @@ export function onArrive() { // dwell grows with the text: ~4 s + 60 ms per char
 // ---- per-frame overlays ----
 const show = (o, v) => { if (o.vis !== v) { o.vis = v; o.el.style.display = v ? 'flex' : 'none'; } };
 const FAR = { star: 1, deep: 1, nebula: 1, cluster: 1, galaxy: 1, bh: 1, pulsar: 1 };
+// is the segment eye -> o (view units) blocked by the sphere oc = [x, y, z, r]? (the sphere's own body is never hidden)
+function behind(oc, e, o) {
+  if (!oc) return false;
+  const tx = o.rp[0] - e.x, ty = o.rp[1] - e.y, tz = o.rp[2] - e.z, cx = oc[0] - e.x, cy = oc[1] - e.y, cz = oc[2] - e.z;
+  const L2 = tx * tx + ty * ty + tz * tz, t = (cx * tx + cy * ty + cz * tz) / L2;
+  if (t <= 0 || L2 < (cx * cx + cy * cy + cz * cz) * .999999) return false; // sphere behind the eye, or o (e.g. the focus itself) is nearer
+  const k = Math.min(t, 1), dx = cx - k * tx, dy = cy - k * ty, dz = cz - k * tz;
+  return dx * dx + dy * dy + dz * dz < oc[3] * oc[3];
+}
 export function updateLabels(D, cam, fwd, W, H, v) {
   const cand = []; labelsHidden = false;
   for (const o of app.objs) {
@@ -453,6 +462,7 @@ export function updateLabels(D, cam, fwd, W, H, v) {
     if (dx * fwd.x + dy * fwd.y + dz * fwd.z <= 0) { show(o, false); continue; }
     v.project(cam);
     if (Math.abs(v.x) > 1.02 || Math.abs(v.y) > 1.02) { show(o, false); continue; }
+    if (behind(app.occ, cam.position, o)) { show(o, false); continue; }
     o.sx = (v.x + 1) / 2 * W; o.sy = (1 - v.y) / 2 * H;
     o.scr = o.kind !== 'region' && (D <= o.vmax * 3 || o.app > 2);
     const far = Math.hypot(dx, dy, dz) * D; // true eye distance (ly)
@@ -469,10 +479,11 @@ export function updateLabels(D, cam, fwd, W, H, v) {
   }
 }
 let lastLv = '', lastFov = '';
-export function updateHud(logD, D, th, aspect, zDrag) {
+export function updateHud(logD, D, th, aspect, zDrag, alt = 0) {
   const lv = LV.find(l => logD < l[0]);
   if (lv[1] !== lastLv) { lastLv = lv[1]; $('#lv').textContent = lv[1]; document.querySelectorAll('.chip').forEach(c => { const on = c.dataset.id === lv[2]; c.classList.toggle('on', on); if (on) c.setAttribute('aria-current', 'true'); else c.removeAttribute('aria-current'); }); }
-  const fv = 'View ≈ ' + fmt(2 * D * th * aspect) + ' across';
+  // near a surface (tilted view) the width "across" means nothing: show the height above the ground instead
+  const fv = alt ? 'Altitude ≈ ' + fmt(alt) : 'View ≈ ' + fmt(2 * D * th * aspect) + ' across';
   if (fv !== lastFov) { lastFov = fv; $('#fov').textContent = fv; $('#zs').setAttribute('aria-valuetext', lv[1] + ', ' + fv.toLowerCase()); }
   if (!zDrag) $('#zs').value = logD;
 }

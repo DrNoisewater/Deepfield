@@ -745,8 +745,10 @@ function frame(now) {
   }
   if (heavy.length) { heavy.sort((a, b) => (b.app || 0) - (a.app || 0)); buildHeavy(heavy.shift()); }
   if (++upTick >= 10) { upTick = 0; for (const o of objs) if (!o.hd && (o.tex || o.neb) && o.app > (o.tex ? 5 : 14)) { o.hd = 1; upgrade(o); break; } }
+  // the focus body hides labels of things behind it (matters once the view tilts toward the horizon near the surface)
+  app.occ = !free && focus && SOLID[focus.kind] ? [focus.rp[0], focus.rp[1], focus.rp[2], focus.r / D] : null;
   if (labelsOn && !xrS.on) UI.updateLabels(D, cam, fwd, W, H, v); else UI.hideLabels();
-  UI.updateHud(logD, D, th, cam.aspect, zDrag);
+  UI.updateHud(logD, D, th, cam.aspect, zDrag, !free && nearK > 0 ? altR(logD) * solidR() : 0);
   UI.updateTime(sim);
   if (grade) grade.uniforms.uTime.value = now / 1000;
   if (comp && !xrS.on) comp.render(); else ren.render(scene, cam); // no bloom/grade in a headset
