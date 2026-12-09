@@ -99,7 +99,8 @@ function seamNormals(geo) {
 }
 // Real shape models (NASA 3D Resources, public domain): STL converted to a radius grid over lon/lat (scripts/stl2radius.py), same
 // lon convention as the equirect maps (column 0 = 180 W, row 0 = north), so a body's real map lines up with its real shape.
-const SHAPES = { bennu: './shapes/bennu.bin', vesta: './shapes/vesta.bin' };
+// Phobos, Phoebe, Hyperion, 67P: PDS Small Bodies Node (Gaskell / Thomas models, github.com/sbn-psi/shape-models); Deimos: Thomas 5040-plate model.
+const SHAPES = Object.fromEntries(['bennu', 'vesta', 'phobos', 'deimos', 'phoebe', 'hyperion', '67p'].map(id => [id, `./shapes/${id}.bin`]));
 async function realShape(id) {
   const r = await fetch(SHAPES[id]); if (!r.ok) return null; const b = await r.arrayBuffer();
   if (new TextDecoder().decode(new Uint8Array(b, 0, 4)) !== 'RGRD') return null;
