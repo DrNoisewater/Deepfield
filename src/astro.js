@@ -27,8 +27,10 @@ export const daysNow = () => (Date.now() - J2000) / 864e5;
 export function kepler(el, t) {
   const d = P / 180, Pd = 365.25 * Math.pow(el.a, 1.5);
   let M = ((el.L - el.w + 360 * t / Pd) % 360) * d;
-  let E = M + el.e * Math.sin(M);
-  for (let k = 0; k < 8; k++) E -= (E - el.e * Math.sin(E) - M) / (1 - el.e * Math.cos(E));
+  M -= 2 * P * Math.round(M / (2 * P)); // -pi..pi
+  // Newton from pi for very elongated orbits (from M + e sin M it overshoots near perihelion when e > ~0.8 and lands on wrong points)
+  let E = el.e > .8 ? (M < 0 ? -P : P) : M + el.e * Math.sin(M);
+  for (let k = 0; k < 50; k++) { const dE = (E - el.e * Math.sin(E) - M) / (1 - el.e * Math.cos(E)); E -= dE; if (Math.abs(dE) < 1e-12) break; }
   const xp = el.a * (Math.cos(E) - el.e), yp = el.a * Math.sqrt(1 - el.e * el.e) * Math.sin(E);
   const O = el.O * d, w = (el.w - el.O) * d, i = el.i * d, cO = Math.cos(O), sO = Math.sin(O), cw = Math.cos(w), sw = Math.sin(w), ci = Math.cos(i), si = Math.sin(i);
   return [
