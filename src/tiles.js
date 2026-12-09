@@ -7,15 +7,22 @@ import * as THREE from 'three';
 
 const TREK = 'https://trek.nasa.gov/tiles/';
 const P = '/1.0.0/default/default028mm/{z}/{row}/{col}.jpg';
+// Earth: NASA GIBS WMS cut to the same grid (one 256 px GetMap per tile, bbox = that tile), Landsat WELD year-2000 global true-colour
+// mosaic (Landsat 7, ~30 m/px, cloud-free, public domain). It has no data over open ocean (opaque black there): `nodata` makes those
+// pixels transparent so the shader keeps the base map. `color`: tiles replace the base colour instead of adding luminance detail only.
+const GIBS = 'https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1&STYLES=&FORMAT=image/jpeg'
+  + '&SRS=EPSG:4326&WIDTH=256&HEIGHT=256&LAYERS=Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual&TIME=2000-12-01&BBOX=';
+const gibsTile = (z, row, col) => { const d = 180 / (1 << z), x = -180 + col * d, y = 90 - row * d; return GIBS + [x, y - d, x + d, y].join(','); };
 // maxZ comes from each layer's capabilities (the grid levels that actually serve tiles).
 export const TILE_SRC = {
+  earth: { tile: gibsTile, maxZ: 11, color: true, nodata: true },
   moon: { url: TREK + 'Moon/EQ/LRO_WAC_Mosaic_Global_303ppd_v02' + P, maxZ: 8 },
   mars: { url: TREK + 'Mars/EQ/Mars_Viking_MDIM21_ClrMosaic_global_232m' + P, maxZ: 7 },
   mercury: { url: TREK + 'Mercury/EQ/Mercury_MESSENGER_MDIS_Basemap_BDR_Mosaic_Global_166m' + P, maxZ: 7 },
 };
 
 const TS = 256, N = 8, SIZE = TS * N, MIN_Z = 4, CAP = 6, LRU = 360;
-const fix = (id, z, r, c) => TILE_SRC[id].url.replace('{z}', z).replace('{row}', r).replace('{col}', c);
+const fix = (id, z, r, c) => TILE_SRC[id].tile ? TILE_SRC[id].tile(z, r, c) : TILE_SRC[id].url.replace('{z}', z).replace('{row}', r).replace('{col}', c);
 
 /* ---------- tile cache + capped, prioritised fetch queue ---------- */
 const cache = new Map();      // key -> ImageBitmap | null (failed)
@@ -33,7 +40,7 @@ function pump() {
     j.cbs = j.cbs.filter(c => !c.win.dead);
     if (!j.cbs.length) { waiting.delete(j.key); continue; } // nobody wants it any more
     active++;
-    fetch(j.url, { mode: 'cors' }).then(r => r.ok ? r.blob() : Promise.reject(r.status)).then(b => createImageBitmap(b))
+    fetch(j.url, { mode: 'cors' }).then(r => r.ok ? r.blob() : Promise.reject(r.status)).then(b => createImageBitmap(b)).then(j.prep || (b => b))
       .then(bmp => remember(j.key, bmp), () => remember(j.key, null))
       .finally(() => { active--; waiting.delete(j.key); const v = cache.get(j.key); if (v) for (const c of j.cbs) if (!c.win.dead) c.fn(v); pump(); });
   }
@@ -44,7 +51,18 @@ function want(win, key, url, pri, fn) {
   if (hit === null) return; // known missing
   const j = waiting.get(key);
   if (j) { j.cbs.push({ win, fn }); j.pri = Math.min(j.pri, pri); return; }
-  const nj = { key, url, pri, cbs: [{ win, fn }] }; waiting.set(key, nj); queue.push(nj); pump();
+  const nj = { key, url, pri, prep: TILE_SRC[key.slice(0, key.indexOf('/'))]?.nodata ? clearBlack : null, cbs: [{ win, fn }] }; waiting.set(key, nj); queue.push(nj); pump();
+}
+
+// no-data pixels (pure black, JPEG noise included) -> transparent, so the base map shows through there
+const scratch = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(TS, TS) : null, sctx = scratch?.getContext('2d', { willReadFrequently: true });
+function clearBlack(bmp) {
+  if (!sctx) return bmp;
+  sctx.clearRect(0, 0, TS, TS); sctx.drawImage(bmp, 0, 0, TS, TS);
+  const im = sctx.getImageData(0, 0, TS, TS), a = im.data; let n = 0;
+  for (let i = 0; i < a.length; i += 4) if (a[i] < 7 && a[i + 1] < 7 && a[i + 2] < 7) { a[i + 3] = 0; n++; }
+  if (!n) return bmp;
+  bmp.close?.(); sctx.putImageData(im, 0, 0); return createImageBitmap(scratch);
 }
 
 /* ---------- one window ---------- */

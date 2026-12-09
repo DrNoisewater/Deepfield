@@ -285,14 +285,16 @@ function undrape(o) {
 let F = [...byId('here').pos], A = null, FL = [0, 0, 0], logD = 4.95, tLogD = logD, yaw = .7, pitch = .55, fly = null, focus = null, last = performance.now(), idle = 0, W = 1, H = 1, zDrag = false;
 let free = false, spdMul = 1, boost = false;
 const Rf = [0, 0, 0], Ro = [0, 0, 0], sunRel = [0, 0, 0], q = new THREE.Quaternion(), qa = new THREE.Quaternion(), vel = [0, 0, 0];
+const _pv = new THREE.Vector3(), _ev = new THREE.Vector3(), _tv = new THREE.Vector3(), _hv = new THREE.Vector3();
 const AX = new THREE.Vector3(1, 0, 0), AY = new THREE.Vector3(0, 1, 0), AZ = new THREE.Vector3(0, 0, 1), dirv = new THREE.Vector3();
 let nearest = null, nearSolid = null, lastDn = 1, hygD = 1e9, hygTick = 0, hygF = [0, 0, 0], upTick = 0, flyTxt = '', flyAt = 0;
 let sf = null, hosts = null, hostSys = [], sky = null;
 // One continuous move (like a zoom-out / zoom-in camera switch): log distance follows a smooth arc that rises above both ends
 // when the target is off-screen, and the position moves in proportion to the current view size, so most of the pan happens
 // while zoomed out and the screen speed stays even. No phase boundaries, so no stop-and-go; smootherstep eases both ends.
-// planets and moons: down to ~0.5% of the radius above the surface, so the zoom-in detail tiles are reachable; others keep a margin
-const minLogOf = o => SOLID[o.kind] ? Math.log10(o.r * Math.max(o.kind === 'planet' || o.kind === 'moon' ? 1.005 : 1.3, SOLID[o.kind])) : -10;
+// planets and moons: down to aircraft height (1.5e-4 radii: Earth ~1 km, Moon ~260 m), so the zoom-in surface tiles are reachable;
+// others keep a margin
+const minLogOf = o => SOLID[o.kind] ? Math.log10(o.r * (o.kind === 'planet' || o.kind === 'moon' ? 1.00015 : Math.max(1.3, SOLID[o.kind]))) : -10;
 const sstep = k => k * k * k * (k * (k * 6 - 15) + 10);
 function flyTo(o) {
   if (free) setFly(false, true);
@@ -315,6 +317,22 @@ function stepFly(dt) {
   if (f.k >= 1) { F = [...f.f1]; fly = null; UI.onArrive(); }
 }
 const minLog = () => focus ? minLogOf(focus) : -10;
+// Globe view near a solid surface (orbit mode): zoom steps scale the altitude, not the distance to the centre, so they stay fine-grained
+// down to the ground; drags move the ground at about cursor speed; the view tilts toward the horizon on the way down (near = 0 above
+// ~0.3 radii, 1 below ~0.003). Shift+drag: sideways turns the heading, up/down changes the tilt (also PageUp/PageDown, Shift+arrows).
+let head = 0, tiltAdj = 0, tilt = 0, nearK = 0;
+const solidR = () => focus && SOLID[focus.kind] ? focus.r : 0;
+const altR = L => { const r = solidR(); return r ? Math.max(10 ** L / r - 1, 1e-9) : 1e9; }; // altitude above the surface, in radii
+function zoomBy(f) {
+  const r = solidR(); if (!r) { tLogD += f; return; }
+  tLogD = Math.log10(r + Math.max(10 ** tLogD - r, r * 1e-6) * 10 ** f);
+}
+function panBy(dx, dy) { // screen px; same as the old yaw/pitch drag when far away and heading is 0
+  const rate = Math.min(.005, altR(logD) * 2 * th / H / Math.max(Math.cos(tilt), .35)), c = Math.cos(head), s_ = Math.sin(head);
+  yaw += (-dx * c + dy * s_) * rate / (1 + nearK * (Math.max(Math.cos(pitch), .05) - 1));
+  pitch = cl(pitch + (dx * s_ + dy * c) * rate, -1.5, 1.5);
+}
+const turnBy = (dh, dt_) => { head -= dh; tiltAdj = cl(tiltAdj + dt_, -1.2, .3); };
 function user() { idle = 0; if (fly) { fly = null; tLogD = logD; } UI.stopTour(); }
 
 /* nearest drawable object to a point `e` (eye-relative offsets), by surface distance */
@@ -378,7 +396,7 @@ const lookBy = (dx, dy) => { const s = .0028; q.multiply(qa.setFromAxisAngle(AY,
 cvs.addEventListener('wheel', e => {
   e.preventDefault();
   if (free) { spdMul = cl(spdMul * Math.exp(-e.deltaY * (e.deltaMode ? .04 : .0012)), 1e-3, 1e6); return; }
-  user(); tLogD += e.deltaY * (e.deltaMode ? .04 : .0013);
+  user(); zoomBy(e.deltaY * (e.deltaMode ? .04 : .0013));
 }, { passive: false });
 cvs.addEventListener('pointerdown', e => { cvs.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); pinch = 0; lastMid = 0; user(); });
 cvs.addEventListener('pointermove', e => {
@@ -386,13 +404,14 @@ cvs.addEventListener('pointermove', e => {
   const p = pts.get(e.pointerId); if (!p) return;
   if (pts.size === 1) {
     if (free) lookBy(e.clientX - p[0], e.clientY - p[1]);
-    else { yaw -= (e.clientX - p[0]) * .005; pitch = cl(pitch + (e.clientY - p[1]) * .005, -1.5, 1.5); }
+    else if (e.shiftKey) turnBy((e.clientX - p[0]) * .005, -(e.clientY - p[1]) * .004);
+    else panBy(e.clientX - p[0], e.clientY - p[1]);
   }
   pts.set(e.pointerId, [e.clientX, e.clientY]);
   if (pts.size === 2) {
     const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), mid = (a[1] + b[1]) / 2;
     if (free) { if (lastMid) touch.z = cl((lastMid - mid) * .08, -1, 1); lastMid = mid; }
-    else if (pinch) tLogD -= Math.log10(d / pinch) * 1.6;
+    else if (pinch) zoomBy(-Math.log10(d / pinch) * 1.6);
     pinch = d;
   }
 });
@@ -420,9 +439,10 @@ addEventListener('keydown', e => {
     if (e.code === 'KeyL' && !e.repeat) { if (document.pointerLockElement) document.exitPointerLock(); else cvs.requestPointerLock?.(); }
     return;
   }
-  if (e.key === '+' || e.key === '=') { user(); tLogD -= .3; } if (e.key === '-') { user(); tLogD += .3; }
-  if (e.key === 'ArrowLeft') { user(); yaw += .08; } if (e.key === 'ArrowRight') { user(); yaw -= .08; }
-  if (e.key === 'ArrowUp') { user(); pitch = cl(pitch + .06, -1.5, 1.5); } if (e.key === 'ArrowDown') { user(); pitch = cl(pitch - .06, -1.5, 1.5); }
+  if (e.key === '+' || e.key === '=') { user(); zoomBy(-.3); } if (e.key === '-') { user(); zoomBy(.3); }
+  if (e.key === 'PageUp') { user(); turnBy(0, .08); e.preventDefault(); } if (e.key === 'PageDown') { user(); turnBy(0, -.08); e.preventDefault(); }
+  const ak = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, 12], ArrowDown: [0, -12] }[e.key];
+  if (ak) { user(); if (e.shiftKey) turnBy(ak[0] * .005, ak[1] * .006); else panBy(ak[0], ak[1]); }
 });
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
@@ -485,6 +505,8 @@ function flyText(dn) {
 }
 
 app.dbg = () => ({ anim: !!fly, F, A: A && A.id, FL, logD, lastDn, free, near: nearest && nearest.id, hygD, focus: focus && focus.id, sel: app.sel && app.sel.id });
+// debug: jump straight to a view of the current focus (yaw/pitch radians, alt in radii above the surface)
+app.view = ({ yaw: y = yaw, pitch: p = pitch, alt, head: h = head } = {}) => { user(); yaw = y; pitch = p; head = h; if (alt != null && solidR()) logD = tLogD = Math.log10(solidR() * (1 + alt)); };
 app.cam = cam; window.deepfield = app;
 /* ---------- starfield, exoplanet host stars, sky (loaded after the first frame) ---------- */
 const sysCache = new Map(), sysByObj = new Map();
@@ -607,13 +629,22 @@ function frame(now) {
     stepFree(dt); tLogD = cl(Math.log10(Math.max(lastDn, 1e-17) * 3), -16.5, 11.3); logD += (tLogD - logD) * Math.min(1, dt * 5);
   } else if (fly) stepFly(dt);
   else { if (focus) { A = focus; FL[0] = FL[1] = FL[2] = 0; } tLogD = cl(tLogD, minLog(), 11.3); logD += (tLogD - logD) * Math.min(1, dt * 7); }
-  if (idle > 6 && !fly && !free && !xrS.on) yaw += dt * .025;
+  { const k = cl((Math.log10(.3) - Math.log10(altR(logD))) / 2, 0, 1); nearK = k * k * (3 - 2 * k); }
+  if (fly) { head = Math.atan2(Math.sin(head), Math.cos(head)); const k = Math.min(1, dt * 2.5); head -= head * k; tiltAdj -= tiltAdj * k; } // level out on a fly-to
+  tilt = cl(nearK * (1.2 + tiltAdj), 0, 1.45);
+  if (idle > 6 && !fly && !free && !xrS.on) yaw += dt * .025 * (1 - nearK);
   const D = 10 ** logD;
   if (xrS.on) { // the headset owns the camera pose; place the viewer: orbiting 1 m from the focus at eye level, or at the eye when flying
     if (free) xrS.place(0, 0, 0, xrS.st.freeYaw); else xrS.place(Math.sin(yaw), 0, Math.cos(yaw), yaw);
     cam.updateMatrixWorld();
   } else if (free) { cam.position.set(0, 0, 0); cam.quaternion.copy(q); cam.updateMatrixWorld(); }
-  else { cam.position.set(Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(); }
+  else { // eye on the unit sphere around the focus; heading turns the view about the local vertical, tilt lifts it toward the horizon
+    const cp = Math.cos(pitch), sy = Math.sin(yaw), cy = Math.cos(yaw), ch = Math.cos(head), sh = Math.sin(head), ct = Math.cos(tilt), st = Math.sin(tilt);
+    _pv.set(cp * sy, Math.sin(pitch), cp * cy); _ev.set(cy, 0, -sy); _tv.crossVectors(_pv, _ev); // up, east, north
+    _hv.copy(_tv).multiplyScalar(ch).addScaledVector(_ev, sh);                                    // ground heading
+    cam.position.copy(_pv); cam.up.copy(_pv).multiplyScalar(st).addScaledVector(_hv, ct);
+    _tv.copy(_pv).addScaledVector(_pv, -ct).addScaledVector(_hv, st); cam.lookAt(_tv); cam.up.set(0, 1, 0); cam.updateMatrixWorld();
+  }
   cam.getWorldDirection(fwd);
   // exact offsets from each object's parent (local orbit), then the reference point for this frame
   const tt = 6.283185307 * sim.t;
@@ -714,8 +745,10 @@ function frame(now) {
   }
   if (heavy.length) { heavy.sort((a, b) => (b.app || 0) - (a.app || 0)); buildHeavy(heavy.shift()); }
   if (++upTick >= 10) { upTick = 0; for (const o of objs) if (!o.hd && (o.tex || o.neb) && o.app > (o.tex ? 5 : 14)) { o.hd = 1; upgrade(o); break; } }
+  // the focus body hides labels of things behind it (matters once the view tilts toward the horizon near the surface)
+  app.occ = !free && focus && SOLID[focus.kind] ? [focus.rp[0], focus.rp[1], focus.rp[2], focus.r / D] : null;
   if (labelsOn && !xrS.on) UI.updateLabels(D, cam, fwd, W, H, v); else UI.hideLabels();
-  UI.updateHud(logD, D, th, cam.aspect, zDrag);
+  UI.updateHud(logD, D, th, cam.aspect, zDrag, !free && nearK > 0 ? altR(logD) * solidR() : 0);
   UI.updateTime(sim);
   if (grade) grade.uniforms.uTime.value = now / 1000;
   if (comp && !xrS.on) comp.render(); else ren.render(scene, cam); // no bloom/grade in a headset
