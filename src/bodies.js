@@ -58,6 +58,16 @@ const CFG = {
   iapetus: { pole: [318.16, 75.03], map: 'iapetus', airless: 1, bump: 1.6, lock: 'saturn' },
   phoebe: { pole: [356.9, 77.8], map: 'phoebe', airless: 1, bump: 1.6 },
   triton: { pole: [299.36, 41.17], map: 'triton', airless: 1, bump: 1.2, lock: 'neptune' },
+  europa: { pole: [268.08, 64.51], map: 'europa', airless: 1, bump: 1, lock: 'jupiter' },
+  ganymede: { pole: [268.2, 64.57], map: 'ganymede', airless: 1, bump: 1.4, lock: 'jupiter' },
+  callisto: { pole: [268.72, 64.83], map: 'callisto', airless: 1, bump: 1.6, lock: 'jupiter' },
+  phobos: { pole: [317.68, 52.9], map: 'phobos', airless: 1, bump: 1.6, lock: 'mars' },
+  deimos: { pole: [316.65, 53.52], map: 'deimos', airless: 1, bump: 1.6, lock: 'mars' },
+  miranda: { pole: [257.43, -15.08], map: 'miranda', airless: 1, bump: 1.6, lock: 'uranus' },
+  ariel: { pole: [257.43, -15.1], map: 'ariel', airless: 1, bump: 1.6, lock: 'uranus' },
+  umbriel: { pole: [257.43, -15.1], map: 'umbriel', airless: 1, bump: 1.6, lock: 'uranus' },
+  titania: { pole: [257.43, -15.1], map: 'titania', airless: 1, bump: 1.6, lock: 'uranus' },
+  oberon: { pole: [257.43, -15.1], map: 'oberon', airless: 1, bump: 1.6, lock: 'uranus' },
   titan: { pole: [36.4, 83.4], keep: 1,
     atmo: { top: .09, hR: .02, hM: .018, bR: [1, 2, 5], bM: [52, 32, 12], g: .45, gain: 1.2 } },
 };
@@ -126,7 +136,9 @@ const ROT = { mercury: [329.5988, 6.1385108], venus: [160.2, -1.4813688], earth:
   mars: [176.63, 350.89198226], jupiter: [284.95, 870.536], saturn: [38.9, 810.7939024], uranus: [203.81, -501.1600928], neptune: [249.978, 541.1397757],
   pluto: [302.695, 56.3625225], charon: [122.695, 56.3625225], ceres: [170.65, 952.1532], vesta: [285.39, 1617.3329428], io: [200.39, 203.4889538],
   mimas: [333.46, 381.994555], enceladus: [6.32, 262.7318996], tethys: [8.95, 190.6979085], dione: [357.6, 131.5349316], rhea: [235.16, 79.6900478],
-  iapetus: [355.2, 4.5379572], phoebe: [178.58, 931.639], titan: [189.64, 22.5769768], triton: [296.53, -61.2572637] };
+  iapetus: [355.2, 4.5379572], phoebe: [178.58, 931.639], titan: [189.64, 22.5769768], triton: [296.53, -61.2572637],
+  europa: [36.022, 101.3747235], ganymede: [44.064, 50.3176081], callisto: [259.51, 21.5710715], phobos: [35.06, 1128.844585], deimos: [79.41, 285.161897],
+  miranda: [30.7, -254.6906892], ariel: [156.22, -142.8356681], umbriel: [108.05, -86.8688923], titania: [77.74, -41.3514316], oberon: [6.77, -26.7394932] };
 const _nq = new THREE.Vector3(), _nm = new THREE.Vector3();
 function spinTo(S, days) {
   const r = ROT[S.o.id]; if (!r || !S.tilt || !(days === days)) return false;
