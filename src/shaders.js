@@ -39,7 +39,7 @@ export function atmoMat(color, power = 2.6, lit = true) {
     }`,
     fragmentShader: LOGF + `uniform vec3 c, uLightW; varying vec3 vN, vV, vNW, vW; void main(){
       #include <logdepthbuf_fragment>
-      float f = pow(1. - abs(dot(vN, vV)), ${power.toFixed(1)}), l = ${lit ? 'smoothstep(-.15, .55, dot(vNW, normalize(uLightW - vW)))' : '1.'};
+      float f = pow(clamp(1. - abs(dot(vN, vV)), 0., 1.), ${power.toFixed(1)}), l = ${lit ? 'smoothstep(-.15, .55, dot(vNW, normalize(uLightW - vW)))' : '1.'};
       gl_FragColor = vec4(c*f*l*2., 1.); // additive blending already multiplies by alpha: keep it 1 so the rim is not squared
       ${OUT}
     }`
@@ -62,7 +62,7 @@ export function sunMat(hot = [1, .8, .4], cool = [1, .32, .04], cells = 5, gain 
       void main(){
         #include <logdepthbuf_fragment>
         vec3 p = vP*uCells; float t = fb(p + vec3(uTime*.04)); float g = fb(p*4. - uTime*.12);
-        float v = t*.65 + g*.35; vec3 col = mix(uCool, uHot, v); col = mix(col, vec3(1.,.97,.9), pow(v, 3.)*.8);
+        float v = clamp(t*.65 + g*.35, 0., 1.); vec3 col = mix(uCool, uHot, v); col = mix(col, vec3(1.,.97,.9), pow(v, 3.)*.8);
         float mu = max(dot(vN, vV), 0.), q = 1. - mu; col *= max(1. - vec3(.52,.70,.90)*q - vec3(.22,.16,.05)*q*q, .02)*1.5; // quadratic limb darkening per channel
         gl_FragColor = vec4(col*uGain, 1.);
         ${OUT}

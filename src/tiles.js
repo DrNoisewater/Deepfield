@@ -1,0 +1,106 @@
+// Zoom-in surface detail from NASA Trek WMTS tiles (CORS *). Geographic (EQ) tile matrix set "default028mm":
+// 256 px tiles, level z has 2^(z+1) x 2^z tiles, top-left corner (-180, 90), rows counted from the north, east-positive longitude, so a
+// tile maps linearly onto the bodies' equirectangular uv (u = (lon+180)/360, v = (lat+90)/180) without any conversion.
+// A TileDetail keeps one 2048x2048 canvas (8x8 tiles) for a window around the surface point under the camera; bodies.js samples it in the
+// planet shader inside the window and fades back to the base map at its edge, so nothing pops.
+import * as THREE from 'three';
+
+const TREK = 'https://trek.nasa.gov/tiles/';
+const P = '/1.0.0/default/default028mm/{z}/{row}/{col}.jpg';
+// maxZ comes from each layer's capabilities (the grid levels that actually serve tiles).
+export const TILE_SRC = {
+  moon: { url: TREK + 'Moon/EQ/LRO_WAC_Mosaic_Global_303ppd_v02' + P, maxZ: 8 },
+  mars: { url: TREK + 'Mars/EQ/Mars_Viking_MDIM21_ClrMosaic_global_232m' + P, maxZ: 7 },
+  mercury: { url: TREK + 'Mercury/EQ/Mercury_MESSENGER_MDIS_Basemap_BDR_Mosaic_Global_166m' + P, maxZ: 7 },
+};
+
+const TS = 256, N = 8, SIZE = TS * N, MIN_Z = 4, CAP = 6, LRU = 360;
+const fix = (id, z, r, c) => TILE_SRC[id].url.replace('{z}', z).replace('{row}', r).replace('{col}', c);
+
+/* ---------- tile cache + capped, prioritised fetch queue ---------- */
+const cache = new Map();      // key -> ImageBitmap | null (failed)
+const waiting = new Map();    // key -> job {key,url,pri,cbs:[{win,fn}]}
+let queue = [], active = 0;
+
+function remember(key, v) {
+  cache.delete(key); cache.set(key, v);
+  while (cache.size > LRU) { const k = cache.keys().next().value, b = cache.get(k); cache.delete(k); try { b?.close?.(); } catch { /* ignore */ } }
+}
+function pump() {
+  while (active < CAP && queue.length) {
+    queue.sort((a, b) => a.pri - b.pri);
+    const j = queue.shift();
+    j.cbs = j.cbs.filter(c => !c.win.dead);
+    if (!j.cbs.length) { waiting.delete(j.key); continue; } // nobody wants it any more
+    active++;
+    fetch(j.url, { mode: 'cors' }).then(r => r.ok ? r.blob() : Promise.reject(r.status)).then(b => createImageBitmap(b))
+      .then(bmp => remember(j.key, bmp), () => remember(j.key, null))
+      .finally(() => { active--; waiting.delete(j.key); const v = cache.get(j.key); if (v) for (const c of j.cbs) if (!c.win.dead) c.fn(v); pump(); });
+  }
+}
+function want(win, key, url, pri, fn) {
+  const hit = cache.get(key);
+  if (hit) { remember(key, hit); fn(hit); return; }
+  if (hit === null) return; // known missing
+  const j = waiting.get(key);
+  if (j) { j.cbs.push({ win, fn }); j.pri = Math.min(j.pri, pri); return; }
+  const nj = { key, url, pri, cbs: [{ win, fn }] }; waiting.set(key, nj); queue.push(nj); pump();
+}
+
+/* ---------- one window ---------- */
+class Win {
+  constructor(id, z, col0, row0, aniso) {
+    this.id = id; this.z = z; this.col0 = col0; this.row0 = row0; this.dead = false; this.loaded = 0; this.dirty = false; this.lastUp = 0;
+    const nc = 2 << z; // columns at this level
+    this.cv = document.createElement('canvas'); this.cv.width = this.cv.height = SIZE; this.ctx = this.cv.getContext('2d');
+    this.tex = new THREE.CanvasTexture(this.cv); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.premultiplyAlpha = true;
+    this.tex.wrapS = this.tex.wrapT = THREE.ClampToEdgeWrapping; this.tex.anisotropy = aniso;
+    this.du = N / nc; this.dv = N / (1 << z);
+    this.u0 = (((col0 % nc) + nc) % nc) / nc; this.vb = 1 - (row0 + N) / (1 << z);
+    const cc = col0 + N / 2, cr = row0 + N / 2;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const col = ((col0 + i) % nc + nc) % nc, row = row0 + j, key = `${id}/${z}/${row}/${col}`;
+      want(this, key, fix(id, z, row, col), Math.hypot(col0 + i - cc, row - cr), bmp => { this.ctx.drawImage(bmp, i * TS, j * TS); this.loaded++; this.dirty = true; });
+    }
+  }
+  // wrapped offset of uv.x from the window start, in window widths
+  tx(u) { let d = (u - this.u0) % 1; if (d < 0) d += 1; return d / this.du; }
+  ty(v) { return (v - this.vb) / this.dv; }
+  flush(now, force) {
+    if (!this.dirty || (!force && now - this.lastUp < 400)) return; // each update re-uploads the 2048² canvas: keep it rare
+    this.dirty = false; this.lastUp = now; this.tex.needsUpdate = true;
+  }
+  dispose() { this.dead = true; this.tex.dispose(); this.cv.width = this.cv.height = 1; }
+}
+
+/* ---------- per body controller ---------- */
+export class TileDetail {
+  constructor(id, aniso = 4) { this.id = id; this.src = TILE_SRC[id]; this.aniso = aniso; this.cur = null; this.pend = null; this.amt = 0; }
+  // u,v: surface point under the camera (body uv), app: apparent radius in px, baseW: width of the base map texture.
+  // Returns { tex, rect:[u0,vb,du,dv], amt, lod } or null while inactive.
+  update(u, v, app, baseW, now = performance.now()) {
+    const thr = baseW / (2 * Math.PI); // base map pixels per radian: its texels reach ~1 screen px when app == thr
+    if (!this.src || !(app > .3 * thr)) { this.amt = 0; if (this.cur && app < .2 * thr) this.reset(); return null; }
+    const zr = Math.log2(Math.PI * 2 * app / 512);
+    let z = this.cur?.z ?? this.pend?.z ?? Math.ceil(zr);
+    if (zr > z + .15 || zr < z - 1.3) z = Math.ceil(zr);
+    z = Math.max(MIN_Z, Math.min(this.src.maxZ, z));
+    const ok = (w, lo, hi) => { if (!w || w.z !== z) return false; const x = w.tx(u), y = w.ty(v); return x > lo && x < hi && y > lo && y < hi; };
+    if (!ok(this.cur, .25, .75) && !ok(this.pend, .1, .9)) {
+      this.pend?.dispose();
+      const nc = 2 << z, nr = 1 << z;
+      const col0 = Math.floor(u * nc) - N / 2, row0 = Math.max(0, Math.min(nr - N, Math.floor((1 - v) * nr) - N / 2));
+      this.pend = new Win(this.id, z, col0, row0, this.aniso);
+    }
+    if (this.pend) {
+      this.pend.flush(now);
+      if (this.pend.loaded >= 40 || (this.pend.loaded >= 8 && !this.cur)) { this.pend.flush(now, true); this.cur?.dispose(); this.cur = this.pend; this.pend = null; }
+    }
+    if (!this.cur) return null;
+    this.cur.flush(now);
+    this.amt = Math.min(1, Math.max(0, (app - .3 * thr) / (.4 * thr)));
+    const c = this.cur;
+    return { tex: c.tex, rect: [c.u0, c.vb, c.du, c.dv], amt: this.amt, lod: Math.max(0, Math.log2(SIZE / c.du / baseW)) };
+  }
+  reset() { this.cur?.dispose(); this.pend?.dispose(); this.cur = this.pend = null; }
+}

@@ -19,6 +19,7 @@ const L4 = n => ({ 2048: lo(n), 4096: hi(n) });
 const L2 = n => ({ 2048: lo(n) });
 const SSS = { credit: 'Solar System Scope textures (CC BY 4.0), based on NASA mission data', license: 'CC BY 4.0', page: 'https://www.solarsystemscope.com/textures/' };
 
+const TREK = (credit, page) => ({ credit, license: 'Public domain (NASA/JPL/USGS/DLR data via NASA Trek)', page });
 const SVS = 'https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/';
 const g = (layer, w) => 'https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1'
   + `&LAYERS=${layer}&STYLES=&FORMAT=image/jpeg&SRS=EPSG:4326&BBOX=-180,-90,180,90&WIDTH=${w}&HEIGHT=${w / 2}`;
@@ -47,7 +48,30 @@ export const MAPS = {
   uranus: { color: L2('uranus'), ...SSS },
   neptune: { color: L2('neptune'), ...SSS },
   milkyway: { color: L8('milkyway-sky'), ...SSS },
-  europa: { color: { 2048: WE }, credit: 'USGS / NASA PDS (Voyager and Galileo SSI global mosaic)', license: 'Public domain (USGS/NASA)',
+  pluto: { color: L4('pluto'), credit: 'NASA / Johns Hopkins APL / Southwest Research Institute (New Horizons global colour mosaic; recentred to 0 deg longitude, unseen south filled)', license: 'Public domain (NASA)', page: 'https://commons.wikimedia.org/wiki/File:Pluto_color_mapmosaic.jpg' },
+  ceres: { color: L8('ceres'), ...TREK('NASA / JPL-Caltech / DLR (Dawn FC global mosaic 59 ppd, via NASA Ceres Trek)', 'https://trek.nasa.gov/ceres/') },
+  vesta: { color: L8('vesta'), ...TREK('NASA / JPL-Caltech / DLR (Dawn FC HAMO true-colour mosaic 74 ppd, via NASA Vesta Trek)', 'https://trek.nasa.gov/vesta/') },
+  titan: { color: L4('titan'), ...TREK('NASA / JPL-Caltech / Space Science Institute (Cassini ISS global mosaic PIA19658, via NASA Titan Trek; recentred to 0 deg longitude)', 'https://trek.nasa.gov/titan/') },
+  enceladus: { color: L8('enceladus'), ...TREK('NASA / JPL-Caltech / Space Science Institute (Cassini ISS global mosaic 110 m, via NASA Icy Moons Trek)', 'https://trek.nasa.gov/icy-moons/') },
+  dione: { color: L8('dione'), ...TREK('NASA / JPL-Caltech / SSI / USGS (Cassini-Voyager global mosaic 154 m, via NASA Icy Moons Trek)', 'https://trek.nasa.gov/icy-moons/') },
+  rhea: { color: L8('rhea'), ...TREK('NASA / JPL-Caltech / SSI / DLR (Cassini ISS global basemap RH_120803, via NASA Icy Moons Trek)', 'https://trek.nasa.gov/icy-moons/') },
+  tethys: { color: L8('tethys'), ...TREK('NASA / JPL-Caltech / SSI / USGS (Cassini global mosaic 293 m, via NASA Icy Moons Trek)', 'https://trek.nasa.gov/icy-moons/') },
+  mimas: { color: L8('mimas'), ...TREK('NASA / JPL-Caltech / SSI / DLR (Cassini ISS global basemap MI_170630, via NASA Icy Moons Trek)', 'https://trek.nasa.gov/icy-moons/') },
+  iapetus: { color: L4('iapetus'), ...TREK('NASA / JPL-Caltech / SSI / USGS (Cassini-Voyager global mosaic 783 m, via NASA Icy Moons Trek)', 'https://trek.nasa.gov/icy-moons/') },
+  charon: { color: L4('charon'), credit: 'NASA / Johns Hopkins APL / Southwest Research Institute (New Horizons global map PIA19866, 2015 version; unseen south filled neutral grey)', license: 'Public domain (NASA)', page: 'https://photojournal.jpl.nasa.gov/catalog/PIA19866' },
+  triton: { color: L4('triton'), credit: 'NASA / JPL / USGS / Paul Schenk, LPI (Voyager 2 global colour map PIA18668; unseen north filled neutral; longitude origin unverified)', license: 'Public domain (NASA)', page: 'https://photojournal.jpl.nasa.gov/catalog/PIA18668' },
+  io: { color: L8('io'), credit: 'NASA / JPL / USGS (Io Galileo SSI / Voyager colour merged global mosaic 1 km)', license: 'Public domain (USGS/NASA)', page: 'https://astrogeology.usgs.gov/search/map/io_galileo_ssi_voyager_color_merged_global_mosaic_1km' },
+  ganymede: { color: L8('ganymede'), credit: 'NASA / JPL / USGS / DLR (Ganymede Voyager - Galileo SSI global colour mosaic 1435 m, Kersten 2021; recentred to 0 deg)', license: 'Public domain (USGS/NASA)', page: 'https://astrogeology.usgs.gov/search/map/Ganymede/Voyager-Galileo/Ganymede_Voyager_GalileoSSI_Global_ClrMosaic_1435m' },
+  callisto: { color: L8('callisto'), credit: 'NASA / JPL / USGS (Callisto Voyager - Galileo SSI global mosaic 1 km; recentred to 0 deg, small unimaged polar areas filled)', license: 'Public domain (USGS/NASA)', page: 'https://astrogeology.usgs.gov/search/map/callisto_voyager_galileo_ssi_global_mosaic_1km' },
+  phobos: { color: L2('phobos'), credit: 'NASA 3D Resources (Phobos global map from Viking / Mars Express data)', license: 'Public domain (NASA)', page: 'https://github.com/nasa/NASA-3D-Resources' },
+  deimos: { color: L2('deimos'), credit: 'NASA 3D Resources (Deimos global map from Viking data)', license: 'Public domain (NASA)', page: 'https://github.com/nasa/NASA-3D-Resources' },
+  miranda: { color: L2('miranda'), credit: 'NASA 3D Resources (Miranda map from Voyager 2 images; Voyager saw only the southern hemisphere, the rest is filled with a neutral tone)', license: 'Public domain (NASA)', page: 'https://github.com/nasa/NASA-3D-Resources' },
+  ariel: { color: L2('ariel'), credit: 'NASA 3D Resources (Ariel map from Voyager 2 images; Voyager saw only the southern hemisphere, the rest is filled with a neutral tone)', license: 'Public domain (NASA)', page: 'https://github.com/nasa/NASA-3D-Resources' },
+  umbriel: { color: L2('umbriel'), credit: 'NASA 3D Resources (Umbriel map from Voyager 2 images; Voyager saw only the southern hemisphere, the rest is filled with a neutral tone)', license: 'Public domain (NASA)', page: 'https://github.com/nasa/NASA-3D-Resources' },
+  titania: { color: L2('titania'), credit: 'NASA 3D Resources (Titania map from Voyager 2 images; Voyager saw only the southern hemisphere, the rest is filled with a neutral tone)', license: 'Public domain (NASA)', page: 'https://github.com/nasa/NASA-3D-Resources' },
+  oberon: { color: L2('oberon'), credit: 'NASA 3D Resources (Oberon map from Voyager 2 images; Voyager saw only the southern hemisphere, the rest is filled with a neutral tone)', license: 'Public domain (NASA)', page: 'https://github.com/nasa/NASA-3D-Resources' },
+  phoebe: { color: L2('phoebe'), credit: 'NASA / JPL / SSI (Cassini ISS map of Phoebe, PIA07775, cropped; unseen areas filled)', license: 'Public domain (NASA)', page: 'https://photojournal.jpl.nasa.gov/catalog/PIA07775' },
+  europa: { color: L4('europa'), credit: 'USGS / NASA PDS (Voyager and Galileo SSI global mosaic, greyscale)', license: 'Public domain (USGS/NASA)',
     page: 'https://commons.wikimedia.org/wiki/File:Europa_Voyager_GalileoSSI_global_mosaic.jpg' },
 };
 

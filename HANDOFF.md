@@ -41,6 +41,19 @@ No photo found yet for: LMC, M87, Pleiades, Heart, Trifid, NGC 1365, M27, Eskimo
 Still weak: procedural nebula clouds (e.g. Ring Nebula card/3D) until a telescope photo loads.
 Next for VR: try on Quest 3 and tune (wrist panel angle, drag gain 2.5, stick speeds, point sizes, frame rate with 109k stars); in-VR search/menu; 3D labels.
 
+Round 4 (Dec 8): fly-to is one continuous arc (main.js flyTo: log-distance arc + pan weighted by view size, smootherstep; no phase stops).
+Flicker / black squares = NaN pixels from pow(negative) in shaders, smeared by bloom. Fixed in atmoMat, NaN scrub pass before bloom, pow bases clamped in bodies.js.
+Heliosphere now a faint fading rim. Full-size image viewer (#vw in ui.js): photos load NASA ~orig, planets show the 8K surface map. Attach image removed.
+Helpers this round: Map finder (real maps for Pluto heart, moons, dwarfs), Detail tiler (NASA Trek WMTS zoom tiles for Moon/Mars, src/tiles.js; lumpy small moons).
+
+Round 4 later (Dec 8): real maps in bodies.js CFG with IAU poles; IAU rotation models (ROT/spinTo) set every body's orientation from sim.t
+(Earth subsolar point checked: 0.2 deg off). Live: Earth = GIBS NOAA-20 daily (Suomi NPP has no data after 2026-11-02; earthToday tries
+satellites/days and rejects black images), Sun = SDO HMI sunspots on the Earth-facing side (desktop only, no CORS). Real shapes: Vesta, Bennu
+(public/shapes, scripts/stl2radius.py). Lag: createImageBitmap decode + one GPU upload per frame (bodies.js texFrom/uploadSlot).
+Auto NASA images: stricter filter (IM.NOT), title must name the object, Milky Way never auto-draped.
+Test: scratchpad Playwright walk (21 bodies, viewer, black-block detector, day/night, Earth->Voyager arc) all passed Dec 8.
+Missing maps: Europa (Wikimedia 429), Ganymede/Callisto (need reprojection), Phobos/Deimos/Uranian moons (no global map reachable).
+
 ## Dead ends
 - Wikimedia Commons thumbnails: only widths 1920/3840 work, and it rate-limits (429) bulk checks.
 - Many GitHub texture mirrors are Git LFS: raw.githubusercontent gives a pointer; media.githubusercontent.com/media/... gives the file.

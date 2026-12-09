@@ -41,21 +41,30 @@ const ymd = d => d.toISOString().slice(0, 10);
 
 // ---- Earth today: NASA GIBS true-colour global map (equirectangular), yesterday UTC; today's swath is only partly filled.
 export const EARTH_LAYERS = {
-  terra: 'MODIS_Terra_CorrectedReflectance_TrueColor',
+  noaa20: 'VIIRS_NOAA20_CorrectedReflectance_TrueColor',
+  noaa21: 'VIIRS_NOAA21_CorrectedReflectance_TrueColor',
   aqua: 'MODIS_Aqua_CorrectedReflectance_TrueColor',
-  viirs: 'VIIRS_SNPP_CorrectedReflectance_TrueColor',
+  terra: 'MODIS_Terra_CorrectedReflectance_TrueColor',
+  viirs: 'VIIRS_SNPP_CorrectedReflectance_TrueColor', // Suomi NPP: no imagery after 2026-11-02 (checked Dec 2026), kept as a last resort
 };
 export function gibsUrl(layer, date, w = 4096, h = w / 2, fmt = 'image/jpeg') {
   return 'https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1'
     + `&LAYERS=${layer}&STYLES=&FORMAT=${fmt}&SRS=EPSG:4326&BBOX=-180,-90,180,90&WIDTH=${w}&HEIGHT=${h}` + (date ? `&TIME=${date}` : '');
 }
-export function earthToday({ layer = 'viirs', width = 4096 } = {}) {
-  const day = ymd(new Date(Date.now() - 24 * HOUR));
-  return cached(`earth:${layer}:${width}:${day}`, 6 * HOUR, async () => {
-    const remote = gibsUrl(EARTH_LAYERS[layer] || layer, day, width);
-    const blob = await getBlob(remote);
-    return { blob, url: URL.createObjectURL(blob), remote, date: day, title: `Earth, ${day} (true colour)`,
-      credit: 'NASA EOSDIS GIBS / Worldview, ' + (layer === 'viirs' ? 'Suomi NPP VIIRS' : 'MODIS ' + layer) + ' (public domain)', page: 'https://worldview.earthdata.nasa.gov/' };
+// Satellites retire and have outages: GIBS then answers with an all-black image, not an error. Try satellites and days in order and keep
+// the first image big enough to hold real data (a black 4096x2048 JPEG is ~50 KB, a real one 1.5 MB+).
+export function earthToday({ layer = 'auto', width = 4096 } = {}) {
+  return cached(`earth:${layer}:${width}:${ymd(new Date(Date.now() - 24 * HOUR))}`, 6 * HOUR, async () => {
+    const sats = layer === 'auto' ? ['noaa20', 'noaa21', 'aqua', 'terra', 'viirs'] : [layer], min = width * width / 2 * .04;
+    for (const back of [1, 2]) for (const sat of sats) {
+      const day = ymd(new Date(Date.now() - back * 24 * HOUR)), remote = gibsUrl(EARTH_LAYERS[sat] || sat, day, width);
+      let blob; try { blob = await getBlob(remote, 90000); } catch { continue; }
+      if (blob.size < min || !/^image\//.test(blob.type)) continue;
+      return { blob, url: URL.createObjectURL(blob), remote, date: day, title: `Earth, ${day} (true colour)`,
+        credit: 'NASA EOSDIS GIBS / Worldview, ' + (sat.startsWith('noaa') ? sat.toUpperCase().replace('NOAA', 'NOAA-') + ' VIIRS' : sat === 'viirs' ? 'Suomi NPP VIIRS' : 'MODIS ' + sat) + ' (public domain)',
+        page: 'https://worldview.earthdata.nasa.gov/' };
+    }
+    throw new Error('no satellite image with data for the last two days');
   });
 }
 

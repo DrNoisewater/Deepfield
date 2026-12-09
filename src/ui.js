@@ -3,7 +3,7 @@ import { fmt, rnd, KM } from './util.js';
 import * as LIVE from './live.js';
 import { glowC } from './textures.js';
 import { drawGlobe, drawCard } from './preview.js';
-import { MAPS } from './maps.js';
+import { MAPS, mapUrl } from './maps.js';
 import * as IM from './imagery.js';
 import { J2000 } from './astro.js';
 
@@ -37,8 +37,7 @@ export function init(a) {
   });
   initTips();
   $('#pfly').onclick = () => { if (app.sel) { app.user(); app.flyTo(app.sel); } };
-  $('#pf').onchange = e => { const f = e.target.files[0], o = app.sel; if (f && o) { const meta = { src: 'file', title: f.name }; applyImg(o, f, meta).then(ok => { if (ok) save(o, { blob: f, meta }); else if (ok === false && app.sel === o) $('#pist').textContent = 'That file couldn’t be read as an image.'; }); } e.target.value = ''; };
-  document.querySelector('.up').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#pf').click(); } };
+  initViewer();
   $('#prm').onclick = () => { const o = app.sel; if (!o) return; app.undrape(o); o.photoImg = null; o.photoMeta = null; o.autoTried = true; o.imgTok = (o.imgTok || 0) + 1; IM.idbPut(o.id, { none: true }); refreshSel(o); };
   initSearch();
   initLive();
@@ -233,7 +232,7 @@ function reprobe(force) { // re-check connectivity (window 'online', selection, 
 async function loadImages() {
   lastProbe = Date.now(); IM.probe().then(() => { if (app.sel) showImages(app.sel); }); // online probe runs in parallel with the local loads
   const [recs, man] = await Promise.all([Promise.all(app.objs.map(o => IM.idbGet(o.id))), IM.manifest()]);
-  await Promise.all(app.objs.map((o, i) => { const rec = recs[i]; if (rec?.none) o.autoTried = true; else if (rec?.blob) return applyImg(o, rec.blob, rec.meta || { src: 'file' }); }));
+  await Promise.all(app.objs.map((o, i) => { const rec = recs[i]; if (rec?.blob && (o.id === 'milkyway' || (rec.meta?.src === 'nasa' && IM.badTitle(rec.meta.title)))) { IM.idbDel(o.id); return; } if (rec?.none) o.autoTried = true; else if (rec?.blob) return applyImg(o, rec.blob, rec.meta || { src: 'file' }); }));
   // bundled photos load only when their object comes into view or is selected (all 40 at once is too much for a phone's GPU)
   for (const [id, v] of Object.entries(man)) { const o = app.byId(id); if (o) o.bundled = { file: typeof v === 'string' ? v : v.file, title: typeof v === 'string' ? '' : v.credit || '' }; }
   if (app.sel) refreshSel(app.sel);
@@ -278,9 +277,14 @@ export async function loadBundled(o) {
 // Desktop: quietly drape the top NASA result on objects as you approach them.
 let auto = 0;
 export async function autoImage(o) {
-  if (!DESKTOP || !IM.state.online || !IM.state.auto || auto > 1 || o.photoImg || o.autoTried || !DRAPEABLE[o.kind]) return;
+  if (!DESKTOP || !IM.state.online || !IM.state.auto || auto > 1 || o.photoImg || o.autoTried || !DRAPEABLE[o.kind] || o.id === 'milkyway') return;
   o.autoTried = true; auto++;
-  try { const items = await IM.search(o.q || o.name); if (items[0]) await useNasa(o, items[0], true); } catch { }
+  try { // automatic placement is stricter than the manual list: the title must name the object (avoids charts and look-alikes)
+    const items = await IM.search(o.q || o.name), words = (o.name + ' ' + (o.q || '')).toLowerCase().match(/[a-z]{3,}|\d{2,}/g) || [];
+    const STOP = /^(the|and|galaxy|nebula|cluster|dwarf|star|cloud|messier|ngc|great)$/, key = words.filter(w => !STOP.test(w));
+    const it = items.find(i => { const t = i.title.toLowerCase(); return key.length ? key.some(w => t.includes(w)) : false; });
+    if (it) await useNasa(o, it, true);
+  } catch { }
   auto--;
 }
 
@@ -310,6 +314,7 @@ async function showImages(o) {
 
 function refreshSel(o) { // light refresh: caption, Remove button, preview, thumbnail highlight (no live/thumbnail rebuild, scroll kept)
   $('#prm').hidden = !o.photoImg;
+  const fs = fullSrc(o); $('#pfull').hidden = !fs; $('#pv').classList.toggle('zoomable', !!fs);
   const m = o.photoMeta;
   $('#pcap').textContent = !o.photoImg ? (MAPS[o.id]?.color ? 'Real surface map: ' + MAPS[o.id].credit + '.' : 'Procedural preview.') : m?.src === 'nasa' ? `${m.title} · NASA Image Library` : m?.src === 'bundled' ? m.title : 'Your attached image.';
   [...$('#pth').children].forEach(b => b.classList.toggle('on', !!m?.id && b.dataset.id === m.id));
@@ -341,6 +346,69 @@ export function select(o, go) {
 function close() {
   stopTour(); const p = $('#panel'), was = p.classList.contains('open'); app.sel = null; p.classList.remove('open'); p.inert = true; app.objs.forEach(x => x.el.classList.remove('on'));
   if (was && lastFocus && lastFocus !== document.body && document.contains(lastFocus)) lastFocus.focus({ preventScroll: true }); lastFocus = null;
+}
+
+/* ---------- full-size image viewer: the photo (original resolution) or the real surface map (up to 8K) ---------- */
+function fullSrc(o) {
+  const m = o.photoMeta;
+  if (o.photoImg) return { img: o.photoImg, title: m?.title || o.name, nasa: m?.src === 'nasa' ? m.id : null, url: m?.src === 'bundled' && o.bundled ? './images/' + o.bundled.file : null };
+  if (MAPS[o.id]?.color) return { url: mapUrl(o.id, 'color', 8192), low: mapUrl(o.id, 'color', 2048), title: o.name + ' · surface map', map: true };
+  return null;
+}
+const V = { s: 1, x: 0, y: 0, fit: 1, w: 1, h: 1, ptr: new Map(), tok: 0, back: null };
+function vwApply() { const i = $('#vwi'); i.style.transform = `translate(${V.x}px,${V.y}px) scale(${V.s})`; $('#vw1').textContent = V.s > V.fit * 1.01 ? 'Fit' : '1:1'; }
+function vwFit() {
+  const W = innerWidth, H = innerHeight; V.fit = Math.min(1, W / V.w, H / V.h) || 1; if (Math.min(W / V.w, H / V.h) > 1) V.fit = Math.min(W / V.w, H / V.h);
+  V.s = V.fit; V.x = (W - V.w * V.s) / 2; V.y = (H - V.h * V.s) / 2; vwApply();
+}
+function vwZoom(f, cx, cy) {
+  const s = Math.min(Math.max(V.s * f, V.fit * .5), Math.max(8, V.fit * 4)); f = s / V.s;
+  V.x = cx - (cx - V.x) * f; V.y = cy - (cy - V.y) * f; V.s = s; vwApply();
+}
+function vwShow(src, keep) {
+  const i = $('#vwi'), my = V.tok;
+  const set = el => { if (my !== V.tok) return; const w = el.naturalWidth, h = el.naturalHeight; if (!w) return;
+    const r = keep && V.w > 1 ? V.w / w : 0; i.src = el.src; V.w = w; V.h = h; $('#vws').textContent = `${w.toLocaleString()} × ${h.toLocaleString()} px`;
+    if (r) { V.s *= r; vwApply(); } else vwFit(); };
+  if (src instanceof HTMLImageElement) return set(src);
+  const im = new Image(); im.decoding = 'async'; im.onload = () => set(im); im.src = src;
+  return new Promise(res => { im.onload = () => { set(im); res(true); }; im.onerror = () => res(false); });
+}
+async function openViewer(o) {
+  const f = fullSrc(o); if (!f) return;
+  const vw = $('#vw'), my = ++V.tok; V.back = document.activeElement; V.w = V.h = 1; $('#vwi').removeAttribute('src');
+  $('#vwt').textContent = f.title; $('#vws').textContent = 'Loading…'; vw.hidden = false; $('#vwx').focus();
+  if (f.img) vwShow(f.img); else if (f.low) await vwShow(f.low);
+  let hi = f.url;
+  if (!hi && f.nasa) { $('#vws').textContent += ' · loading original…'; try { hi = await IM.origUrl(f.nasa); } catch { } }
+  if (hi && my === V.tok) { const ok = await vwShow(hi, true); if (!ok && my === V.tok && f.map && f.low) { $('#vws').textContent += ' (full-size copy unavailable)'; } }
+}
+function closeViewer() { const vw = $('#vw'); if (vw.hidden) return; vw.hidden = true; V.tok++; V.ptr.clear(); $('#vwi').removeAttribute('src'); V.back?.focus?.({ preventScroll: true }); }
+function initViewer() {
+  const vw = $('#vw'), i = $('#vwi');
+  $('#pfull').onclick = () => app.sel && openViewer(app.sel);
+  $('#pv').addEventListener('click', () => app.sel && fullSrc(app.sel) && openViewer(app.sel));
+  $('#vwx').onclick = closeViewer;
+  $('#vw1').onclick = () => { if (V.s > V.fit * 1.01) vwFit(); else vwZoom(1 / V.s, innerWidth / 2, innerHeight / 2); };
+  vw.addEventListener('wheel', e => { e.preventDefault(); vwZoom(Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0018)), e.clientX, e.clientY); }, { passive: false });
+  vw.addEventListener('dblclick', e => { if (e.target.closest('.vwb')) return; if (V.s > V.fit * 1.01) vwFit(); else vwZoom(1 / V.s, e.clientX, e.clientY); });
+  let pinch = 0;
+  vw.addEventListener('pointerdown', e => { if (e.target.closest('.vwb')) return; vw.setPointerCapture(e.pointerId); V.ptr.set(e.pointerId, [e.clientX, e.clientY]); pinch = 0; });
+  vw.addEventListener('pointermove', e => {
+    const p = V.ptr.get(e.pointerId); if (!p) return;
+    if (V.ptr.size === 1) { V.x += e.clientX - p[0]; V.y += e.clientY - p[1]; p[0] = e.clientX; p[1] = e.clientY; vwApply(); return; }
+    p[0] = e.clientX; p[1] = e.clientY; const [a, b] = [...V.ptr.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    if (pinch) vwZoom(d / pinch, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); pinch = d;
+  });
+  const up = e => { V.ptr.delete(e.pointerId); pinch = 0; };
+  vw.addEventListener('pointerup', up); vw.addEventListener('pointercancel', up);
+  addEventListener('resize', () => { if (!vw.hidden) vwFit(); });
+  vw.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeViewer(); }
+    else if (e.key === '+' || e.key === '=') vwZoom(1.25, innerWidth / 2, innerHeight / 2);
+    else if (e.key === '-') vwZoom(.8, innerWidth / 2, innerHeight / 2);
+    else if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === $('#vwx') ? $('#vw1') : $('#vwx')).focus(); }
+  });
 }
 
 export function preview(o) {
@@ -425,7 +493,7 @@ export function initTime(now) {
   $('#ts').onclick = () => { s.speed = s.speed >= app.SPEEDS.length - 1 ? 1 : s.speed + 1; };
   $('#tn').onclick = now;
   // layers
-  const L = [['solar', 'Planets, moons & belts'], ['stars', 'Stars (real catalogue)'], ['exo', 'Exoplanets & host stars'], ['compact', 'Black holes & pulsars'], ['nebula', 'Nebulae & clusters'], ['galaxy', 'Galaxies'], ['craft', 'Spacecraft'], ['orbits', 'Orbit lines'], ['labels', 'Labels']];
+  const L = [['solar', 'Planets, moons & belts'], ['stars', 'Stars (real catalogue)'], ['exo', 'Exoplanets & host stars'], ['compact', 'Black holes & pulsars'], ['nebula', 'Nebulae & clusters'], ['galaxy', 'Galaxies'], ['craft', 'Spacecraft'], ['orbits', 'Orbit lines'], ['labels', 'Labels'], ['live', 'Today’s satellite images']];
   const box = $('#layers');
   box.innerHTML = '<b>Show</b>' + L.map(([k, n]) => `<label><input type="checkbox" data-k="${k}" checked> ${n}</label>`).join('');
   box.onchange = e => { const k = e.target.dataset.k; if (k) app.layers[k] = e.target.checked; };
