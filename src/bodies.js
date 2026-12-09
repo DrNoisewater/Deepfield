@@ -205,7 +205,12 @@ float occl(vec3 P, vec4 o){
 }
 vec2 dirUv(vec3 d){ return vec2(fract(atan(d.z, -d.x)/6.2831853), 1. - acos(clamp(d.y,-1.,1.))/3.1415927); }
 #ifdef DETAIL
-uniform sampler2D tDetail; uniform vec4 uDRect; uniform vec2 uDAmt; // rect = (u0, vBottom, du, dv); amt = (strength, base-map lod in the detail texture)
+#define CLEAR uClear
+#else
+#define CLEAR 0.
+#endif
+#ifdef DETAIL
+uniform sampler2D tDetail; uniform vec4 uDRect; uniform vec2 uDAmt; uniform float uClear; // rect = (u0, vBottom, du, dv); amt = (strength, base-map lod in the detail texture)
 // Detail layer: keep the base map's colour and low frequencies, add the tile mosaic's high-frequency luminance (ratio to its own blur).
 vec3 detailAlb(vec3 base, vec2 uv, vec2 dx, vec2 dy){
   if (uDAmt.x <= 0.) return base;
@@ -215,8 +220,12 @@ vec3 detailAlb(vec3 base, vec2 uv, vec2 dx, vec2 dy){
   vec4 d = textureGrad(tDetail, t, dx/uDRect.zw, dy/uDRect.zw), b = textureLod(tDetail, t, uDAmt.y + .5);
   w *= smoothstep(.55, .98, d.a)*uDAmt.x;
   float ld = lum(d.rgb)/max(d.a, .02), lb = lum(b.rgb)/max(b.a, .02);
+  #ifdef DETAIL_COLOR
+    return mix(base, d.rgb/max(d.a, .02), w); // full-colour imagery (Earth): replace the base map
+  #else
   float k = clamp(ld/max(lb, .003), .3, 3.);
   return base*mix(1., k, w);
+  #endif
 }
 #endif
 #ifdef RING
@@ -239,7 +248,7 @@ void main(){
   float liveCov = 0.;
   #ifdef LIVE
     if (uLive > 0.) { // today's satellite image (clouds included); no-data / polar-night pixels are black: keep the base map there
-      vec3 lv = texture2D(tLive, vUv).rgb; float ok = smoothstep(.02, .06, max(lv.r, max(lv.g, lv.b)))*uLive;
+      vec3 lv = texture2D(tLive, vUv).rgb; float ok = smoothstep(.02, .06, max(lv.r, max(lv.g, lv.b)))*uLive*(1. - CLEAR);
       alb = mix(alb, lv, ok); liveCov = smoothstep(.42, .75, dot(lv, vec3(.3,.59,.11)))*ok;
     }
   #endif
@@ -272,8 +281,8 @@ void main(){
     vec3 On2 = normalize(vNo), Lo = normalize(transpose(vR)*uL);
     float b = dot(On2, Lo), h1 = 1. + uCloudH, t = -b + sqrt(max(b*b + h1*h1 - 1., 0.));
     vec2 cu = dirUv(normalize(On2 + t*Lo)); cu.x += uCloudOff;
-    sh *= 1. - .72*smoothstep(.12, .85, textureGrad(tCloud, cu, dx, dy).r)*(1. - LIVEAMT);   // cloud shadow, parallax along the sun direction
-    cover = smoothstep(.12, .85, textureGrad(tCloud, vec2(vUv.x + uCloudOff, vUv.y), dx, dy).r)*(1. - LIVEAMT);
+    sh *= 1. - .72*smoothstep(.12, .85, textureGrad(tCloud, cu, dx, dy).r)*(1. - LIVEAMT)*(1. - CLEAR);   // cloud shadow, parallax along the sun direction
+    cover = smoothstep(.12, .85, textureGrad(tCloud, vec2(vUv.x + uCloudOff, vUv.y), dx, dy).r)*(1. - LIVEAMT)*(1. - CLEAR);
   #endif
   cover = max(cover, liveCov);
   vec3 sunT = vec3(1.);
@@ -298,7 +307,7 @@ void main(){
 
 // Cloud shell: lit white layer with soft alpha, reddened near the terminator.
 const CLOUD_F = LOGF + `
-uniform sampler2D tCloud; uniform vec3 uL, uSun, uTau, uAmb; uniform vec4 uOcc0, uOcc1; uniform float uSunAng;
+uniform sampler2D tCloud; uniform vec3 uL, uSun, uTau, uAmb; uniform vec4 uOcc0, uOcc1; uniform float uSunAng, uClear;
 varying vec2 vUv; varying vec3 vNo, vNw;
 void main(){
   #include <logdepthbuf_fragment>
@@ -307,7 +316,7 @@ void main(){
   vec3 sunT = exp(-uTau/(max(ndl, 0.) + .04));
   float shade = max((ndl + .08)/1.08, 0.)*smoothstep(-.03, .12, ndl);
   vec3 col = vec3(.93,.94,.96)*(uSun*sunT*shade + uAmb);
-  gl_FragColor = vec4(col, a*.92);
+  gl_FragColor = vec4(col, a*.92*(1. - uClear));
   ${OUT}
 }`;
 
@@ -454,7 +463,7 @@ function sharedUniforms(cfg, id) {
     uSunAng: { value: .0047 }, uCloudOff: { value: 0 }, uCloudH: { value: .008 }, uBump: { value: cfg.bump || 0 }, uNormScale: { value: 1 },
     uWrap: { value: cfg.wrap || 0 }, uLimb: { value: cfg.limb || 0 }, uNightGain: { value: 1.5 }, uTwi: { value: cfg.twi ? 1 : 0 },
     tLive: { value: dummy }, uLive: { value: 0 }, uEarthDir: { value: v3(1, 0, 0) },
-    tDetail: { value: dummy }, uDRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uDAmt: { value: new THREE.Vector2(0, 0) },
+    tDetail: { value: dummy }, uDRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uDAmt: { value: new THREE.Vector2(0, 0) }, uClear: { value: 0 },
     uTime, uGain: { value: 2.1 }, uSat: { value: 1 },
   };
 }
@@ -520,7 +529,7 @@ async function loadSurface(S) {
   if (S.tex.clouds) { U.tCloud.value = S.tex.clouds; defs.CLOUDS = 1; }
   if (cfg.live) defs.LIVE = 1;
   if (cfg.airless) defs.AIRLESS = 1;
-  if (TILE_SRC[id] && typeof document !== 'undefined') { defs.DETAIL = 1; S.detail = new TileDetail(id, S.aniso); }
+  if (TILE_SRC[id] && typeof document !== 'undefined') { defs.DETAIL = 1; if (TILE_SRC[id].color) defs.DETAIL_COLOR = 1; S.detail = new TileDetail(id, S.aniso); }
   let ringTex = null;
   if (cfg.ring) {
     const rb = await loadMapTier(id, 'ring', 2048);
@@ -554,7 +563,7 @@ function swapMaterial(S, mat) {
 function addClouds(S) {
   const { o, U } = S;
   const mat = new THREE.ShaderMaterial({
-    uniforms: { tCloud: U.tCloud, uL: U.uL, uSun: U.uSun, uTau: U.uTau, uAmb: U.uAmb, uOcc0: U.uOcc0, uOcc1: U.uOcc1, uSunAng: U.uSunAng },
+    uniforms: { tCloud: U.tCloud, uClear: U.uClear, uL: U.uL, uSun: U.uSun, uTau: U.uTau, uAmb: U.uAmb, uOcc0: U.uOcc0, uOcc1: U.uOcc1, uSunAng: U.uSunAng },
     vertexShader: SURF_V, fragmentShader: CLOUD_F, transparent: true, depthWrite: false,
   });
   const m = new THREE.Mesh(sphere(), mat); m.scale.setScalar(1 + U.uCloudH.value); m.renderOrder = 1; (S.tilt || o.g).add(m); S.cloud = m;
@@ -633,14 +642,18 @@ function frame(S, dt, c2) {
   }
   if (c2.app_ > 600) loadHD(S);
   if (S.detail && S.mat) {
-    let r = null;
+    let r = null, clear = 0;
     if (c2.app_ > 60 && S.tex.color) {
       _d.copy(c2.cam.position); o.mesh.worldToLocal(_d); const l = _d.length();
       if (l > 0) {
         _d.multiplyScalar(1 / l);
-        r = S.detail.update(((Math.atan2(_d.z, -_d.x) / (2 * PI)) % 1 + 1) % 1, 1 - Math.acos(Math.max(-1, Math.min(1, _d.y))) / PI, c2.app_, sizeOf(S.tex.color)[0]);
+        // screen px per radian of ground under the camera (not the disc's apparent radius, which stops growing near the surface)
+        const alt = Math.max(l - 1, 1e-6), ground = c2.app_ * l / alt;
+        clear = Math.min(1, Math.max(0, (.03 - alt) / .022)); // clouds clear between ~190 km and ~50 km up (Earth)
+        r = S.detail.update(((Math.atan2(_d.z, -_d.x) / (2 * PI)) % 1 + 1) % 1, 1 - Math.acos(Math.max(-1, Math.min(1, _d.y))) / PI, ground, sizeOf(S.tex.color)[0]);
       }
     } else S.detail.update(0, 0, 0, 1);
+    U.uClear.value = clear * clear * (3 - 2 * clear);
     if (r) { U.tDetail.value = r.tex; U.uDRect.value.set(...r.rect); U.uDAmt.value.set(r.amt, r.lod); } else U.uDAmt.value.x = 0;
   }
 }
