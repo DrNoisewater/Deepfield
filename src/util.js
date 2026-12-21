@@ -18,12 +18,6 @@ export function gal(l, b, d) {
   l *= P / 180; b *= P / 180;
   return [d * Math.cos(b) * Math.cos(l), d * Math.sin(b), -d * Math.cos(b) * Math.sin(l)];
 }
-const tilt = 60 * P / 180; // ecliptic is tipped ~60 degrees to the galactic plane
-export function orb(aAU, ang) {
-  const r = aAU * AU, x = r * Math.cos(ang), z = r * Math.sin(ang);
-  return [x, -z * Math.sin(tilt), z * Math.cos(tilt)];
-}
-
 const n3 = v => v.toLocaleString('en-US', { maximumSignificantDigits: 3 });
 export function fmt(ly) {
   if (ly < 5e-6) return n3(ly / KM) + ' km';

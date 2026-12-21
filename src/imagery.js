@@ -9,6 +9,13 @@ export async function fetchT(url, opts = {}, ms = 12000) {
   catch (e) { throw e.name === 'AbortError' ? new Error('timed out') : e; }
   finally { clearTimeout(t); }
 }
+// Like fetchT, but the timeout keeps running until the body is read (a stalled download aborts too). Resolves { r, blob }; throws on !ok.
+export async function fetchBlobT(url, opts = {}, ms = 12000) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+  try { const r = await fetch(url, { ...opts, signal: c.signal }); if (!r.ok) throw new Error(url + ' ' + r.status); return await r.blob(); }
+  catch (e) { throw e.name === 'AbortError' ? new Error('timed out') : e; }
+  finally { clearTimeout(t); }
+}
 // state.why explains a failed probe: 'offline' (no network), 'timeout', or 'unavailable' (service/network refused it).
 let probing = null;
 export function probe() {
@@ -70,7 +77,7 @@ export async function largeUrl(id) {
   }
   return u.find(h => /~large\./i.test(h)) || u.find(h => /~medium\./i.test(h)) || u.find(h => /~small\./i.test(h)) || orig || u[0];
 }
-export async function blobOf(url, ms = 90000) { const r = await fetchT(url, {}, ms); if (!r.ok) throw new Error(r.status); return r.blob(); }
+export async function blobOf(url, ms = 90000) { return fetchBlobT(url, {}, ms); }
 
 // Images placed in public/images/ and listed in manifest.json ship with the app: {"orion": "orion.jpg", ...}
 export async function manifest() {

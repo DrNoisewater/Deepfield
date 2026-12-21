@@ -18,18 +18,27 @@ function create() {
   });
   // web links (NASA/ESA pages, the browser version for VR) open in the user's browser, not in a bare app window
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  // the app never navigates away from app://; web links go to the user's browser
+  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://')) { e.preventDefault(); if (/^https:\/\//.test(url)) shell.openExternal(url); } });
   win.loadURL('app://deepfield/index.html');
+  return win;
 }
+
+let main = null;
+const first = app.requestSingleInstanceLock(); // a second launch just brings the open window forward
+if (!first) app.quit();
+else app.on('second-instance', () => { if (main) { if (main.isMinimized()) main.restore(); main.focus(); } });
 
 app.commandLine.appendSwitch('force_high_performance_gpu'); // laptops with two GPUs: use the fast one
 app.commandLine.appendSwitch('enable-features', 'WebXR,OpenXR'); // in-app VR through the PC's OpenXR runtime, where this Electron build has it
 
 app.whenReady().then(() => {
+  if (!first) return;
   protocol.handle('app', req => {
     let p = decodeURIComponent(new URL(req.url).pathname);
     if (p === '/' || !p) p = '/index.html';
     const file = path.normalize(path.join(DIST, p));
-    if (!file.startsWith(DIST)) return new Response('Not found', { status: 404 });
+    if (!file.startsWith(DIST + path.sep)) return new Response('Not found', { status: 404 });
     return net.fetch(pathToFileURL(file).toString());
   });
 
@@ -47,15 +56,16 @@ app.whenReady().then(() => {
       cb({ responseHeaders: h });
     });
 
-  create();
+  main = create();
 
   // Auto-update from GitHub Releases: download in the background, install on quit,
   // and show a notification when a new version is ready. Checks again every hour.
   if (app.isPackaged) {
+    autoUpdater.on('error', () => {}); // offline or no release yet: try again at the next check
     const check = () => autoUpdater.checkForUpdatesAndNotify().catch(() => {});
     check();
     setInterval(check, 60 * 60 * 1000);
   }
-  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) create(); });
+  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) main = create(); });
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

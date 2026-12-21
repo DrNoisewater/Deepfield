@@ -50,12 +50,12 @@ export function makeXR({ ren, scene, cam, app }) {
   label.scale.set(.32, .06, 1); label.renderOrder = 1002; label.visible = false; scene.add(label);
   let panelKey = '', labelKey = '';
   function drawPanel() {
-    const s = app.sel, p = st.pointed, key = [s && s.id, p && p.id, app.dbg().free, st.ph].join('|');
+    const s = app.sel, p = st.pointed, key = [s && s.id, p && p.id, app.isFree?.(), st.ph].join('|');
     if (key === panelKey) return; panelKey = key;
     const x = pn.x; x.clearRect(0, 0, 640, 400);
     x.fillStyle = 'rgba(8,7,20,.88)'; x.beginPath(); x.roundRect(4, 4, 632, 392, 26); x.fill(); x.strokeStyle = 'rgba(159,216,255,.45)'; x.lineWidth = 3; x.stroke();
     x.fillStyle = '#9fd8ff'; x.font = '600 22px system-ui,sans-serif'; x.fillText(s ? (s.type || s.kind).toUpperCase() : 'DEEPFIELD VR', 28, 40);
-    x.fillStyle = '#fff'; x.font = '700 40px system-ui,sans-serif'; x.fillText(s ? s.name : (app.dbg().free ? 'Free flight' : 'Point at anything'), 28, 86);
+    x.fillStyle = '#fff'; x.font = '700 40px system-ui,sans-serif'; x.fillText(s ? s.name : (app.isFree?.() ? 'Free flight' : 'Point at anything'), 28, 86);
     x.fillStyle = '#d8dcf0'; x.font = '22px system-ui,sans-serif';
     wrap(x, s ? s.txt : 'Aim the laser at a planet, star or galaxy and pull the trigger (or pinch) to fly there.', 584, 3).forEach((l, i) => x.fillText(l, 28, 124 + i * 28));
     x.fillStyle = '#ffd27a'; x.font = '600 22px system-ui,sans-serif'; x.fillText(p ? 'Pointing at: ' + p.name : ' ', 28, 240);
@@ -357,13 +357,16 @@ export function makeXR({ ren, scene, cam, app }) {
     document.body.classList.remove('xr'); app.onXR?.(false);
   });
   let mode = 'immersive-vr';
+  let starting = false;
   async function enter(m, fallback) {
     if (st.on) { xr.getSession()?.end(); return; }
+    if (starting) return; starting = true; // a second tap while the session request is pending is ignored
     mode = m;
     try {
       const s = await navigator.xr.requestSession(m, { optionalFeatures: ['local-floor', 'hand-tracking', 'layers'] });
       await xr.setSession(s);
     } catch (e) { console.warn('XR session failed', e); if (fallback) { fallback(); return; } alert('Could not start ' + (m === 'immersive-ar' ? 'passthrough' : 'VR') + ': ' + (e.message || e)); }
+    finally { starting = false; }
   }
   // buttons: shown only where a headset session is possible; in the desktop app, offer the browser version instead
   (async () => {

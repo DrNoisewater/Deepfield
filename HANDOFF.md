@@ -59,6 +59,19 @@ Auto NASA images: stricter filter (IM.NOT), title must name the object, Milky Wa
 Test: scratchpad Playwright walk (21 bodies, viewer, black-block detector, day/night, Earth->Voyager arc) all passed Dec 8.
 Missing maps: Europa (Wikimedia 429), Ganymede/Callisto (need reprojection), Phobos/Deimos/Uranian moons (no global map reachable).
 
+Cleanup round (Dec 21, 3 review helpers + fixes): planet/moon real maps and lumpy shapes now load when the body first reaches ~0.02 px
+(o.wake, called from main.js frame; bodies.js upgradeBody sets it), not all ~45 maps at startup; real-map bodies start with a flat colour
+and get the rough procedural stand-in at wake. If no colour map loads, bodies.js sets o.realMap=false/o.hd=0 so main.js makes the procedural one.
+Exoplanet hosts within 2 ly of a stellar.js star reuse it (s.known); if stellar.js lacks that star's planets (s.own false: tau Ceti,
+GJ 876, Barnard's...), the archive planets orbit the existing star and are added when it is selected/focused (main.js exoOf).
+Fixed: live Earth/Sun retry looped every frame on failure (10-min gate now works), tile windows rebuilt every frame near the poles,
+terrain flat across +-180 deg, full-size viewer broken for blob photos, keys leaking through the image viewer. Network: tile/terrain
+fetches time out (15 s) and retry transient failures after 30 s; remote HD maps 60 s header timeout, failed URLs not retried this session.
+Adaptive resolution can step back up (10 s over 55 fps; a level that fails again within 30 s stays off). Fonts self-hosted
+(@fontsource, latin subsets); import map and Google Fonts links removed. CI: check.yml builds every pull request; md-only pushes skip release/Pages.
+Not done (judged risky or a design call): closing ImageBitmaps after upload (breaks context-loss re-upload), fewer backdrop-filter blurs
+on phones/Quest, Electron 33 -> a supported major (needs a Windows test), pruning old HD maps from IndexedDB.
+
 ## Dead ends
 - Wikimedia Commons thumbnails: only widths 1920/3840 work, and it rate-limits (429) bulk checks.
 - Many GitHub texture mirrors are Git LFS: raw.githubusercontent gives a pointer; media.githubusercontent.com/media/... gives the file.

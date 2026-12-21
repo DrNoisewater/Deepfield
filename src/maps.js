@@ -9,7 +9,7 @@
 //
 // Each entry: { color, night?, clouds?, spec?, normal?, ring?, alt?, credit, license, page }.
 // Each layer maps a quality tier to a URL: { 2048, 4096, 8192 }; a missing tier falls back to the next lower one.
-import { idbGet, idbPut } from './imagery.js';
+import { idbGet, idbPut, fetchT } from './imagery.js';
 
 const HD = 'https://raw.githubusercontent.com/DrNoisewater/Deepfield/main/maps/hd/';
 const lo = n => `./maps/${n}.jpg`, hi = n => HD + n + '.jpg';
@@ -81,8 +81,6 @@ export function qualityFor(maxTextureSize = 4096, cap = 8192) {
   const m = Math.min(maxTextureSize, cap);
   return m >= 8192 ? 8192 : m >= 4096 ? 4096 : 2048;
 }
-export const hasMap = (id, layer = 'color') => !!MAPS[id]?.[layer];
-export const mapInfo = id => MAPS[id] ? { credit: MAPS[id].credit, license: MAPS[id].license, page: MAPS[id].page } : null;
 const layerOf = (id, layer, alt) => (alt ? MAPS[id]?.alt?.[layer] : MAPS[id]?.[layer]);
 
 // URL for a layer at (at most) the requested quality; falls back to lower tiers.
@@ -96,27 +94,27 @@ export function mapUrl(id, layer = 'color', quality = 4096, alt = false) {
 // Download a map (once) and cache the Blob in IndexedDB (remote files only; bundled ./maps files come from the HTTP cache).
 // Resolves null when the body/layer has no map or every tier fails, so callers keep the procedural texture. Tries lower tiers if a higher one fails
 // (this is how a missing HD file silently becomes the bundled 2K copy). loadMapTier also reports which tier answered.
-const inflight = new Map();
+const inflight = new Map(), failed = new Set(); // failed: remote URLs that errored this session (not re-requested)
 export async function loadMapTier(id, layer = 'color', quality = 4096, opts = {}) {
   const l = layerOf(id, layer, opts.alt); if (!l) return null;
   const tiers = TIERS.filter(t => t <= quality && l[t]).reverse();
   if (!tiers.length && l[TIERS[0]]) tiers.push(TIERS[0]);
   const seen = new Set();
   for (const t of tiers) {
-    const url = l[t]; if (seen.has(url)) continue; seen.add(url);
+    const url = l[t]; if (seen.has(url) || failed.has(url)) continue; seen.add(url);
     const local = url.startsWith('./');
     const key = `map:${id}:${layer}:${url}`;
     if (!local) { const hit = await idbGet(key); if (hit instanceof Blob && hit.size > 1000) return { blob: hit, tier: t, url }; }
     if (!inflight.has(key)) {
       inflight.set(key, (async () => {
         try {
-          const r = await fetch(url);
-          if (!r.ok) return null;
+          const r = await (local ? fetch(url) : fetchT(url, {}, 60000));
+          if (!r.ok) { if (!local) failed.add(url); return null; }
           const b = await r.blob();
           if (!/^image\//.test(b.type) || b.size < 1000) return null;
           if (!local) idbPut(key, b);
           return b;
-        } catch { return null; } finally { setTimeout(() => inflight.delete(key), 0); }
+        } catch { if (!local) failed.add(url); return null; } finally { setTimeout(() => inflight.delete(key), 0); }
       })());
     }
     const b = await inflight.get(key);
@@ -124,4 +122,3 @@ export async function loadMapTier(id, layer = 'color', quality = 4096, opts = {}
   }
   return null;
 }
-export const loadMap = async (id, layer = 'color', quality = 4096, opts) => (await loadMapTier(id, layer, quality, opts))?.blob || null;

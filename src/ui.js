@@ -38,7 +38,7 @@ export function init(a) {
   initTips();
   $('#pfly').onclick = () => { if (app.sel) { app.user(); app.flyTo(app.sel); } };
   initViewer();
-  $('#prm').onclick = () => { const o = app.sel; if (!o) return; app.undrape(o); o.photoImg = null; o.photoMeta = null; o.autoTried = true; o.imgTok = (o.imgTok || 0) + 1; IM.idbPut(o.id, { none: true }); refreshSel(o); };
+  $('#prm').onclick = () => { const o = app.sel; if (!o) return; app.undrape(o); o.photoImg = null; setPhotoUrl(o, null); o.photoMeta = null; o.autoTried = true; o.imgTok = (o.imgTok || 0) + 1; IM.idbPut(o.id, { none: true }); refreshSel(o); };
   initSearch();
   initLive();
   // tour
@@ -71,8 +71,8 @@ function buildIndex() {
   for (const o of app.objs) { if (o.exo || /^(x:|hyg)/.test(o.id)) continue; seen.add(norm(o.name)); out.push(ent('obj', o.name, o.id, BADGE[o.kind] || o.kind, Math.hypot(o.pos[0], o.pos[1], o.pos[2]), o.type || '', o.pri, akaOf(o))); }
   for (const s of src.named) { const n = norm(s.name); if (!n || seen.has(n)) continue; seen.add(n); out.push(ent('named', s.name, s, 'Star', s.dist, s.spect ? s.spect + ' star' : 'Star')); }
   if (src.exo) for (const s of src.exo.systems) {
-    if (s.known) continue;
-    out.push(ent('host', s.name, s, 'Host star', s.dist, `Exoplanet host, ${s.planets.length} planet${s.planets.length > 1 ? 's' : ''}`));
+    if (s.own) continue; // star and planets already in the catalogue
+    if (!s.known) out.push(ent('host', s.name, s, 'Host star', s.dist, `Exoplanet host, ${s.planets.length} planet${s.planets.length > 1 ? 's' : ''}`));
     for (const p of s.planets) out.push(ent('planet', p.pl_name, { sys: s, planet: p }, 'Exoplanet', s.dist, ''));
   }
   SI = out;
@@ -148,7 +148,7 @@ function initSearch() {
   };
   q.onfocus = () => { clearTimeout(bt); if (q.value) search(); };
   q.onblur = () => { clearTimeout(bt); bt = setTimeout(hide, 150); };
-  addEventListener('keydown', e => { if ((e.key === '/' || (e.key === 'k' && (e.ctrlKey || e.metaKey))) && e.target.tagName !== 'INPUT') { e.preventDefault(); q.focus(); q.select(); } });
+  addEventListener('keydown', e => { if ((e.key === '/' || (e.key === 'k' && (e.ctrlKey || e.metaKey))) && e.target.tagName !== 'INPUT' && $('#apodv').hidden && $('#vw').hidden) { e.preventDefault(); q.focus(); q.select(); } });
 }
 
 /* ---------- free-flight HUD ---------- */
@@ -239,10 +239,11 @@ async function loadImages() {
 }
 
 // Resolves true (applied), false (couldn't decode) or null (superseded by a newer request for the same object).
+function setPhotoUrl(o, url) { if (o.photoUrl && o.photoUrl !== url) URL.revokeObjectURL(o.photoUrl); o.photoUrl = url; } // the viewer re-reads photoImg.src, so its object URL lives until the photo is replaced or removed
 function applyImg(o, blob, meta, tok = (o.imgTok = (o.imgTok || 0) + 1)) {
   return new Promise(res => {
     const im = new Image(), url = URL.createObjectURL(blob);
-    im.onload = () => { URL.revokeObjectURL(url); if (tok !== o.imgTok) return res(null); o.photoImg = im; o.photoMeta = meta; if (DRAPEABLE[o.kind]) app.drape(o, im); if (app.sel === o) refreshSel(o); res(true); };
+    im.onload = () => { if (tok !== o.imgTok) { URL.revokeObjectURL(url); return res(null); } setPhotoUrl(o, url); o.photoImg = im; o.photoMeta = meta; if (DRAPEABLE[o.kind]) app.drape(o, im); if (app.sel === o) refreshSel(o); res(true); };
     im.onerror = () => { URL.revokeObjectURL(url); res(false); };
     im.src = url;
   });
@@ -256,7 +257,7 @@ async function useNasa(o, it, quiet) {
   if (!DESKTOP) { // web: show it on the card as a plain image (NASA's file server doesn't allow it to be used in 3D from a web page)
     try {
       const url = await IM.viewUrl(it.id); if (!url) throw new Error('no file');
-      const ok = await new Promise(res => { const im = new Image(); im.onload = () => { if (my !== o.imgTok) return res(null); o.photoImg = im; o.photoMeta = { ...meta, plain: true }; if (app.sel === o) refreshSel(o); res(true); }; im.onerror = () => res(false); im.src = url; });
+      const ok = await new Promise(res => { const im = new Image(); im.onload = () => { if (my !== o.imgTok) return res(null); setPhotoUrl(o, null); o.photoImg = im; o.photoMeta = { ...meta, plain: true }; if (app.sel === o) refreshSel(o); res(true); }; im.onerror = () => res(false); im.src = url; });
       if (ok && mine()) st.textContent = 'Shown on the card. The desktop app can also place NASA images in 3D.';
       else if (ok === false && mine()) st.textContent = 'That image couldn’t be loaded. Try another one.';
     } catch (e) { if (mine()) st.textContent = 'That image couldn’t be loaded (' + (e.message || 'offline') + '). Try another one.'; }
@@ -412,12 +413,14 @@ function initViewer() {
 }
 
 export function preview(o) {
-  const c = $('#pv'), x = c.getContext('2d'), w = c.width, h = c.height;
+  const c = $('#pv'), pw = Math.min(1440, Math.round((c.clientWidth || 1440) * (devicePixelRatio || 1))); // backing store = CSS width x DPR, 16:9
+  if (c.width !== pw) { c.width = pw; c.height = Math.round(pw * 9 / 16); }
+  const x = c.getContext('2d'), w = c.width, h = c.height;
   x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1; x.fillStyle = '#03020a'; x.fillRect(0, 0, w, h);
   const R = rnd(3); for (let i = 0; i < 260; i++) { x.fillStyle = `rgba(255,255,255,${R() * .6})`; x.fillRect(R() * w, R() * h, w / 680, w / 680); }
   const src = o.photoImg || o.discCanvas || o.cv;
   if (o.photoImg) { const im = o.photoImg, s = Math.max(w / im.width, h / im.height); x.drawImage(im, (w - im.width * s) / 2, (h - im.height * s) / 2, im.width * s, im.height * s); }
-  else if ((o.tex || o.kind === 'sun') && drawGlobe(x, o, w, h, () => { if (app.sel === o && !o.photoImg) preview(o); })) { /* lit globe from the real map ('wait': it is loading, redrawn when ready) */ }
+  else if ((o.tex || o.kind === 'sun') && drawGlobe(x, o, w, h, o.pvReady ||= () => { if (app.sel === o && !o.photoImg) preview(o); })) { /* lit globe from the real map ('wait': it is loading, redrawn when ready) */ }
   else if (!o.tex && drawCard(x, o, w, h)) { /* star disc, black hole, pulsar, nebula or galaxy card */ }
   else if (src && !o.tex) {
     const s = o.discCanvas ? h * 1.15 : h * .98; x.globalCompositeOperation = 'lighter';
@@ -452,6 +455,7 @@ function behind(oc, e, o) {
   const k = Math.min(t, 1), dx = cx - k * tx, dy = cy - k * ty, dz = cz - k * tz;
   return dx * dx + dy * dy + dz * dz < oc[3] * oc[3];
 }
+let PL = [];
 export function updateLabels(D, cam, fwd, W, H, v) {
   const cand = []; labelsHidden = false;
   for (const o of app.objs) {
@@ -470,22 +474,24 @@ export function updateLabels(D, cam, fwd, W, H, v) {
     if (o === app.sel || (D >= o.vmin && Math.max(D, far) <= o.vmax && !(FAR[o.kind] && far > D * 1000))) cand.push(o); else show(o, false);
   }
   cand.sort((a, b) => (b === app.sel) - (a === app.sel) || b.pri - a.pri || b.s - a.s);
-  const placed = [];
-  for (const o of cand) {
-    const x = o.sx - 6, y = o.sy - 8;
+  let np = 0; // placed boxes as flat [x, y, w] triples (no per-label allocations)
+  for (let c = 0; c < cand.length; c++) {
+    const o = cand[c], x = Math.round(o.sx - 6), y = Math.round(o.sy - 8);
     if (y < topB || y + 22 > hudT) { show(o, false); continue; } // keep out of the top bar, chips and HUD
-    if (placed.some(p => x < p[0] + p[2] && x + o.lw > p[0] && Math.abs(y - p[1]) < 22)) { show(o, false); continue; }
-    placed.push([x, y, o.lw]); show(o, true); o.el.style.transform = `translate(${x}px,${y}px)`;
+    let hit = false; for (let k = 0; k < np; k += 3) if (x < PL[k] + PL[k + 2] && x + o.lw > PL[k] && Math.abs(y - PL[k + 1]) < 22) { hit = true; break; }
+    if (hit) { show(o, false); continue; }
+    PL[np] = x; PL[np + 1] = y; PL[np + 2] = o.lw; np += 3; show(o, true);
+    if (o.lx !== x || o.ly !== y) { o.lx = x; o.ly = y; o.el.style.transform = `translate(${x}px,${y}px)`; }
   }
 }
-let lastLv = '', lastFov = '';
+let lastLv = '', lastFov = '', zsEl;
 export function updateHud(logD, D, th, aspect, zDrag, alt = 0) {
   const lv = LV.find(l => logD < l[0]);
   if (lv[1] !== lastLv) { lastLv = lv[1]; $('#lv').textContent = lv[1]; document.querySelectorAll('.chip').forEach(c => { const on = c.dataset.id === lv[2]; c.classList.toggle('on', on); if (on) c.setAttribute('aria-current', 'true'); else c.removeAttribute('aria-current'); }); }
   // near a surface (tilted view) the width "across" means nothing: show the height above the ground instead
   const fv = alt ? 'Altitude ≈ ' + fmt(alt) : 'View ≈ ' + fmt(2 * D * th * aspect) + ' across';
-  if (fv !== lastFov) { lastFov = fv; $('#fov').textContent = fv; $('#zs').setAttribute('aria-valuetext', lv[1] + ', ' + fv.toLowerCase()); }
-  if (!zDrag) $('#zs').value = logD;
+  if (fv !== lastFov) { lastFov = fv; $('#fov').textContent = fv; (zsEl ||= $('#zs')).setAttribute('aria-valuetext', lv[1] + ', ' + fv.toLowerCase()); }
+  if (!zDrag) { const z = zsEl ||= $('#zs'); if (Math.abs(+z.value - logD) > .001) z.value = logD; }
 }
 
 // ---- tap anything in the 3D view ----
@@ -509,14 +515,19 @@ export function initTime(now) {
   box.innerHTML = '<b>Show</b>' + L.map(([k, n]) => `<label><input type="checkbox" data-k="${k}" checked> ${n}</label>`).join('');
   box.onchange = e => { const k = e.target.dataset.k; if (k) app.layers[k] = e.target.checked; };
   $('#lay').onclick = e => { e.stopPropagation(); box.hidden = !box.hidden; $('#lay').setAttribute('aria-expanded', !box.hidden); };
-  addEventListener('pointerdown', e => { if (!box.hidden && !box.contains(e.target) && e.target !== $('#lay')) box.hidden = true; });
+  addEventListener('pointerdown', e => { if (!box.hidden && !box.contains(e.target) && e.target !== $('#lay')) { box.hidden = true; $('#lay').setAttribute('aria-expanded', 'false'); } });
 }
 let lastDate = '', lastSp = -1;
+const DATE_FMT = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
+let lastDay = NaN, tdEl, tpEl, tsEl;
 export function updateTime(sim) {
-  const d = new Date(J2000 + sim.t * 864e5), y = d.getUTCFullYear();
-  const txt = y > 9999 ? `Year ${y.toLocaleString('en-US')}` : d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
-  if (txt !== lastDate) { lastDate = txt; $('#td').textContent = txt; }
-  if (sim.speed !== lastSp) { lastSp = sim.speed; $('#tp').textContent = sim.speed ? '❚❚' : '▶'; $('#tp').setAttribute('aria-label', sim.speed ? 'Pause time' : 'Play time'); $('#ts').textContent = app.SPEEDS[sim.speed][1]; }
+  const dn = Math.floor(sim.t + .5); // UTC calendar day (J2000 is noon): format only when the displayed date changes
+  if (dn !== lastDay) {
+    lastDay = dn; const d = new Date(J2000 + (dn - .5) * 864e5), y = d.getUTCFullYear();
+    const txt = y > 9999 ? `Year ${y.toLocaleString('en-US')}` : DATE_FMT.format(d);
+    if (txt !== lastDate) { lastDate = txt; (tdEl ||= $('#td')).textContent = txt; }
+  }
+  if (sim.speed !== lastSp) { lastSp = sim.speed; tpEl ||= $('#tp'); tpEl.textContent = sim.speed ? '❚❚' : '▶'; tpEl.setAttribute('aria-label', sim.speed ? 'Pause time' : 'Play time'); (tsEl ||= $('#ts')).textContent = app.SPEEDS[sim.speed][1]; }
 }
 
 // ---- one-time tips toast

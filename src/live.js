@@ -2,13 +2,17 @@
 // (in memory and in IndexedDB), so repeated calls are cheap and offline use falls back to the last good copy.
 // CORS: GIBS, EPIC's API and api.nasa.gov send Access-Control-Allow-Origin: *. SDO images and the EPIC archive images do NOT,
 // so they only work as WebGL textures / blobs in the Electron app (see electron/main.cjs); as plain <img> they work anywhere.
-import { idbGet, idbPut, idbPrune, fetchT } from './imagery.js';
+import { idbGet, idbPut, idbPrune, fetchT, fetchBlobT } from './imagery.js';
 
-const mem = new Map();
+const mem = new Map(), flying = new Map(); // flying: key -> in-flight promise, so concurrent callers share one download
 const HOUR = 36e5, urls = new Map();
 let pruned = false;
 
-async function cached(key, maxAge, make, wantBlob = true) {
+function cached(key, maxAge, make, wantBlob = true) {
+  if (flying.has(key)) return flying.get(key);
+  const p = cached1(key, maxAge, make, wantBlob).finally(() => flying.delete(key)); flying.set(key, p); return p;
+}
+async function cached1(key, maxAge, make, wantBlob) {
   if (!pruned) { pruned = true; idbPrune('live:', 7 * 24 * HOUR); } // keep ~7 days of live feeds
   const m = mem.get(key);
   if (m && Date.now() - m.at < maxAge) return m.v;
@@ -35,7 +39,7 @@ function revive(s, key) {
   return o;
 }
 async function getBlob(url, timeout = 60000) {
-  const r = await fetchT(url, {}, timeout); if (!r.ok) throw new Error(url + ' ' + r.status); return r.blob();
+  return fetchBlobT(url, {}, timeout);
 }
 const ymd = d => d.toISOString().slice(0, 10);
 
@@ -119,5 +123,3 @@ export function apod({ key = 'DEMO_KEY' } = {}) {
   });
 }
 
-// Convenience for bodies.js: today's true-colour Earth as a Blob, ready for earth.setLiveMap(blob). Resolves null on any failure.
-export async function earthLiveBlob(opts) { try { return (await earthToday(opts)).blob || null; } catch { return null; } }

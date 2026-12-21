@@ -12,7 +12,7 @@ export function noise2(seed) {
   return (x, y, px) => {
     const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
     const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), Q = px || N;
-    const x0 = ((xi % Q) + Q) % Q, x1 = (x0 + 1) % Q, y0 = yi & 255, y1 = (yi + 1) & 255;
+    const x0 = (((xi % Q) + Q) % Q) & 255, x1 = (((xi % Q) + Q) % Q + 1) % Q & 255, y0 = yi & 255, y1 = (yi + 1) & 255;
     const a = g[y0 * N + x0], b = g[y0 * N + x1], c = g[y1 * N + x0], d = g[y1 * N + x1];
     return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
   };
