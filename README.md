@@ -6,7 +6,7 @@ Built with Three.js (graphics), Vite (dev server and build) and Electron (Window
 
 ## Run it
 
-You need [Node.js](https://nodejs.org) 20 or newer.
+You need [Node.js](https://nodejs.org) 22 or newer.
 
 ```bash
 npm install
@@ -23,13 +23,13 @@ npm run dist     # builds a Windows installer into release/
 
 ## What's in the map
 
-- **Solar System on a real clock:** the planets follow their actual orbits (from J2000 orbital elements), so today's date shows where they really are. There are 16 major moons, 5 dwarf planets, Halley's Comet, the asteroid belt, the Kuiper Belt, the Oort Cloud and the heliosphere. Use the time controls to run up to 100 years per second.
-- **Spacecraft:** 3D models of Voyager 1 and 2, New Horizons and JWST at their approximate current positions. You can zoom down to metre scale.
-- **Real stars as 3D bodies:** about 35 stars at their true positions, with true sizes and surface temperatures, from red dwarfs to Betelgeuse and UY Scuti. Binary partners orbit (Sirius B, Alpha Centauri B), and debris disks circle Vega, Fomalhaut, Beta Pictoris and Epsilon Eridani.
-- **Exoplanet systems:** 21 planets orbiting their real host stars, including all seven at TRAPPIST-1, Proxima b and d, the directly imaged HR 8799 giants, 51 Pegasi b and 55 Cancri e.
-- **Black holes:** rendered with a shadow, photon ring, lensed accretion disk and Doppler brightening. Includes Sagittarius A*, M87*, TON 618, Cygnus X-1, Gaia BH1, Gaia BH3 and V404 Cygni (with companion stars).
-- **Neutron stars:** the Crab and Vela pulsars, PSR B1919+21 and magnetar SGR 1806-20, with rotating beams.
-- **Deep sky:** nebulae, galaxies, deep fields, the cosmic web and the cosmic microwave background.
+- **Solar System on a real clock:** the planets follow their actual orbits (from J2000 orbital elements), so today's date shows where they really are. There are 34 moons, 15 dwarf planets and other minor bodies, 6 comets (Halley, Hale–Bopp, 67P and more), the asteroid belt, the Kuiper Belt, the Oort Cloud and the heliosphere. Use the time controls to run up to 100 years per second.
+- **Spacecraft:** 13 craft, including Voyager 1 and 2, New Horizons, JWST, Hubble, the ISS and Parker Solar Probe, at their approximate current positions. You can zoom down to metre scale.
+- **Real stars as 3D bodies:** about 107 stars at their true positions, with true sizes and surface temperatures, from red dwarfs to Betelgeuse and UY Scuti. Binary partners orbit (Sirius B, Alpha Centauri B), plus a starfield of about 109,000 real stars (HYG catalogue), and debris disks circle Vega, Fomalhaut, Beta Pictoris and Epsilon Eridani.
+- **Exoplanet systems:** 21 hand-modelled planets orbiting their real host stars, including all seven at TRAPPIST-1, Proxima b and d, the directly imaged HR 8799 giants, 51 Pegasi b and 55 Cancri e. Every other confirmed exoplanet system (about 4,800 hosts, NASA Exoplanet Archive) is built on demand when you fly to it.
+- **Black holes:** rendered with a shadow, photon ring, lensed accretion disk and Doppler brightening. 18 in all, including Sagittarius A*, M87*, TON 618, Cygnus X-1, Gaia BH1, Gaia BH3 and V404 Cygni (with companion stars).
+- **Neutron stars:** 14 pulsars and magnetars, including the Crab and Vela pulsars, PSR B1919+21 and SGR 1806-20, with rotating beams.
+- **Deep sky:** all Messier objects, more than 100 galaxies, nebulae, clusters, deep fields, the cosmic web and the cosmic microwave background.
 - **Interaction:** tap anything in 3D, toggle layers, follow a moving object, take the guided tour.
 
 ## VR and passthrough (Meta Quest 3, PC headsets)

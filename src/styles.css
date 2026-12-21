@@ -1,3 +1,7 @@
+@import '@fontsource/exo-2/latin-500.css';
+@import '@fontsource/exo-2/latin-700.css';
+@import '@fontsource/ibm-plex-sans/latin-400.css';
+@import '@fontsource/ibm-plex-sans/latin-500.css';
 /* VOICE: quiet observatory instrument, awe first, data second
    IDEA: a star atlas you can fly through, one continuous zoom from Earth to the cosmic horizon
    PICTURE: full-bleed WebGL universe with bloom, particle galaxies, layered nebulae, cosmic web
@@ -12,7 +16,7 @@ button,input{font:inherit;color:inherit}
 #c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
 #c:active{cursor:grabbing}
 #labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
-.lb{position:absolute;left:0;top:0;display:none;align-items:center;gap:6px;padding:2px 8px 2px 2px;border:0;background:none;pointer-events:auto;cursor:pointer;white-space:nowrap;font-size:13px;color:var(--ink);text-shadow:0 0 2px #000,0 1px 3px #000,0 0 8px #000,0 0 14px #000a;background:#05040b99;border-radius:12px}
+.lb{position:absolute;left:0;top:0;display:none;align-items:center;gap:6px;padding:2px 8px 2px 2px;border:0;pointer-events:auto;cursor:pointer;white-space:nowrap;font-size:13px;color:var(--ink);will-change:transform;text-shadow:0 0 2px #000,0 1px 3px #000,0 0 8px #000,0 0 14px #000a;background:#05040b99;border-radius:12px}
 .lb i{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--k,#9fd8ff);flex:none}
 .lb:hover span,.lb:focus-visible span{color:var(--gold)}
 .lb.on span{color:var(--gold);font-weight:500}.lb.on i{border-color:var(--gold);box-shadow:0 0 10px var(--gold)}
@@ -24,7 +28,7 @@ button,input{font:inherit;color:inherit}
 .sw{position:relative;flex:1;max-width:560px;margin:0 auto}
 #q{width:100%;height:50px;border-radius:25px;border:1px solid #9fd8ff55;background:var(--glass);backdrop-filter:blur(10px);padding:0 20px;font-size:17px;outline:none;box-shadow:0 4px 28px #0008}
 #q:focus{border-color:var(--acc)}
-#res{position:absolute;top:50px;left:0;right:0;margin:0;padding:6px;list-style:none;background:#0d0b1cf2;border:1px solid var(--line);border-radius:14px;display:none}
+#res{position:absolute;left:0;right:0;margin:0;padding:6px;list-style:none;background:#0d0b1cf2;border:1px solid var(--line);border-radius:14px;display:none}
 #res{top:56px;max-height:70vh;overflow:auto;z-index:7}#res .nm{padding:10px;color:var(--dim);font-size:14px}
 #res button{width:100%;text-align:left;border:0;background:none;padding:9px 10px;border-radius:8px;cursor:pointer;display:flex;align-items:center;gap:10px}
 #res button span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -42,7 +46,7 @@ button,input{font:inherit;color:inherit}
 @media(pointer:coarse){.chip{height:40px}.btn.sm{min-height:40px}#layers label{min-height:44px}.x{width:44px;height:44px}.chips{padding-top:2px}}
 
 #panel{position:fixed;z-index:3;right:max(2vw,12px,env(safe-area-inset-right));top:calc(var(--top-h) + 50px);width:360px;max-height:calc(100% - var(--top-h) - var(--hud-h) - 70px);overflow:auto;overscroll-behavior:contain;visibility:hidden;scroll-padding-bottom:24px;background:var(--glass);backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:18px;padding:16px 18px calc(24px + var(--sb));transform:translateX(30px);opacity:0;pointer-events:none;transition:.3s,visibility 0s .3s}
-#panel.open{transform:none;opacity:1;pointer-events:auto;visibility:visible;transition:.3s}#panel h2:focus{outline:none}
+#panel.open{transform:none;opacity:1;pointer-events:auto;visibility:visible;transition:transform .3s,opacity .3s,visibility 0s}#panel h2:focus{outline:none}
 #panel h2{font:700 26px/1.1 "Exo 2",sans-serif;margin:2px 44px 4px 0;overflow-wrap:anywhere}
 .ty{color:var(--acc);font-size:13px}
 .x{position:absolute;right:8px;top:8px;width:40px;height:40px;border:0;background:none;font-size:22px;cursor:pointer;color:var(--dim)}

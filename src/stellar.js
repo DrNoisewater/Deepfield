@@ -1,8 +1,7 @@
 // Real stars (as 3D bodies), binary companions, exoplanet systems, black holes and pulsars.
 // Positions from right ascension, declination and distance; sizes and temperatures from published values (rounded).
-import { AU, KM } from './util.js';
+import { AU, KM, gal } from './util.js';
 import { radec, plane, bb, hexOf } from './astro.js';
-import { gal } from './util.js';
 
 const RSUN = 696000 * KM, REARTH = 6371 * KM, n0 = v => v.toLocaleString('en-US', { maximumSignificantDigits: 3 });
 const per = d => d < 2 ? (d * 24).toFixed(1) + ' hours' : d < 700 ? d.toFixed(1) + ' days' : (d / 365.25).toFixed(1) + ' years';
@@ -152,11 +151,14 @@ const EXO = [
   ['k186f', 'Kepler-186 f', 'kepler186', .432, 129.9, 1.17, 'ocean', 'The first Earth-sized planet found in a habitable zone (2014).'],
   ['k452b', 'Kepler-452 b', 'kepler452', 1.05, 384.8, 1.6, 'ocean', 'A super-Earth on a near Earth-like orbit around a Sun-like star.'],
 ];
-const STYLE = {
+export const STYLE = {
   rock: s => [s, 'rock', [172, 124, 92], [88, 60, 46]], ocean: s => [s, 'earth', [30, 80, 150], [20, 60, 120]],
   ice: s => [s, 'rock', [222, 232, 242], [150, 170, 196]], gas: s => [s, 'bands', [214, 182, 140], [140, 100, 72]],
   hot: s => [s, 'bands', [150, 72, 44], [48, 22, 20]], lava: s => [s, 'rock', [255, 120, 40], [56, 18, 10]],
 };
+// Positions (ly) of the catalogued stars, so exoplanet hosts at the same place can reuse them instead of adding a second star.
+// own: the catalogue already models that star's planets (EXO below), so the archive's copies are not added again.
+export const starSpots = () => { const own = new Set(EXO.map(e => e[2])); return STARS.map(([id, , ra, dec, d]) => ({ id, pos: radec(ra, dec, d), own: own.has(id) })); };
 // Black holes: [id, name, position, mass (Sun = 1), disk tilt rad, type, text, companion?]
 const rsLy = m => 2.953 * m * KM;
 

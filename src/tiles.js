@@ -4,6 +4,7 @@
 // A TileDetail keeps one 2048x2048 canvas (8x8 tiles) for a window around the surface point under the camera; bodies.js samples it in the
 // planet shader inside the window and fades back to the base map at its edge, so nothing pops.
 import * as THREE from 'three';
+import { fetchT } from './imagery.js';
 
 const TREK = 'https://trek.nasa.gov/tiles/';
 const P = '/1.0.0/default/default028mm/{z}/{row}/{col}.jpg';
@@ -21,11 +22,12 @@ export const TILE_SRC = {
   mercury: { url: TREK + 'Mercury/EQ/Mercury_MESSENGER_MDIS_Basemap_BDR_Mosaic_Global_166m' + P, maxZ: 7 },
 };
 
-const TS = 256, N = 8, SIZE = TS * N, MIN_Z = 4, CAP = 6, LRU = 360;
+const TS = 256, N = 8, SIZE = TS * N, MIN_Z = 4, CAP = 6, LRU = 360, RETRY = 3e4, TMO = 15000;
 const fix = (id, z, r, c) => TILE_SRC[id].tile ? TILE_SRC[id].tile(z, r, c) : TILE_SRC[id].url.replace('{z}', z).replace('{row}', r).replace('{col}', c);
 
 /* ---------- tile cache + capped, prioritised fetch queue ---------- */
 const cache = new Map();      // key -> ImageBitmap | null (failed)
+const fails = new Map();      // key -> time of a transient failure (network error, timeout, 5xx): retried after RETRY ms; only 400/404 are cached as null
 const waiting = new Map();    // key -> job {key,url,pri,cbs:[{win,fn}]}
 let queue = [], active = 0;
 
@@ -40,8 +42,8 @@ function pump() {
     j.cbs = j.cbs.filter(c => !c.win.dead);
     if (!j.cbs.length) { waiting.delete(j.key); continue; } // nobody wants it any more
     active++;
-    fetch(j.url, { mode: 'cors' }).then(r => r.ok ? r.blob() : Promise.reject(r.status)).then(b => createImageBitmap(b)).then(j.prep || (b => b))
-      .then(bmp => remember(j.key, bmp), () => remember(j.key, null))
+    fetchT(j.url, { mode: 'cors' }, TMO).then(r => r.ok ? r.blob() : Promise.reject(r.status)).then(b => createImageBitmap(b)).then(j.prep || (b => b))
+      .then(bmp => remember(j.key, bmp), e => { if (e === 400 || e === 404) remember(j.key, null); else fails.set(j.key, performance.now()); })
       .finally(() => { active--; waiting.delete(j.key); const v = cache.get(j.key); if (v) for (const c of j.cbs) if (!c.win.dead) c.fn(v); pump(); });
   }
 }
@@ -49,6 +51,7 @@ function want(win, key, url, pri, fn) {
   const hit = cache.get(key);
   if (hit) { remember(key, hit); fn(hit); return; }
   if (hit === null) return; // known missing
+  const ft = fails.get(key); if (ft !== undefined) { if (performance.now() - ft < RETRY) return; fails.delete(key); }
   const j = waiting.get(key);
   if (j) { j.cbs.push({ win, fn }); j.pri = Math.min(j.pri, pri); return; }
   const nj = { key, url, pri, prep: TILE_SRC[key.slice(0, key.indexOf('/'))]?.nodata ? clearBlack : null, cbs: [{ win, fn }] }; waiting.set(key, nj); queue.push(nj); pump();
@@ -94,7 +97,7 @@ class Win {
 
 /* ---------- per body controller ---------- */
 export class TileDetail {
-  constructor(id, aniso = 4) { this.id = id; this.src = TILE_SRC[id]; this.aniso = aniso; this.cur = null; this.pend = null; this.amt = 0; }
+  constructor(id, aniso = 4) { this.id = id; this.src = TILE_SRC[id]; this.aniso = aniso; this.cur = null; this.pend = null; this.amt = 0; this.res = { tex: null, rect: [0, 0, 1, 1], amt: 0, lod: 0 }; }
   // u,v: surface point under the camera (body uv), app: apparent radius in px, baseW: width of the base map texture.
   // Returns { tex, rect:[u0,vb,du,dv], amt, lod } or null while inactive.
   update(u, v, app, baseW, now = performance.now()) {
@@ -104,7 +107,8 @@ export class TileDetail {
     let z = this.cur?.z ?? this.pend?.z ?? Math.ceil(zr);
     if (zr > z + .15 || zr < z - 1.3) z = Math.ceil(zr);
     z = Math.max(MIN_Z, Math.min(this.src.maxZ, z));
-    const ok = (w, lo, hi) => { if (!w || w.z !== z) return false; const x = w.tx(u), y = w.ty(v); return x > lo && x < hi && y > lo && y < hi; };
+    const ok = (w, lo, hi) => { if (!w || w.z !== z) return false; const x = w.tx(u), y = w.ty(v); // a window clamped at the north/south edge of the grid can't recentre: ignore that side's bound (else it would rebuild every frame at the poles)
+      return x > lo && x < hi && (y < hi || w.row0 <= 0) && (y > lo || w.row0 >= (1 << w.z) - N); };
     if (!ok(this.cur, .25, .75) && !ok(this.pend, .1, .9)) {
       this.pend?.dispose();
       const nc = 2 << z, nr = 1 << z;
@@ -119,7 +123,7 @@ export class TileDetail {
     this.cur.flush(now);
     this.amt = Math.min(1, Math.max(0, (app - .3 * thr) / (.4 * thr)));
     const c = this.cur;
-    return { tex: c.tex, rect: [c.u0, c.vb, c.du, c.dv], amt: this.amt, lod: Math.max(0, Math.log2(SIZE / c.du / baseW)) };
+    const o = this.res, r = o.rect; o.tex = c.tex; r[0] = c.u0; r[1] = c.vb; r[2] = c.du; r[3] = c.dv; o.amt = this.amt; o.lod = Math.max(0, Math.log2(SIZE / c.du / baseW)); return o; // one reused object: callers copy the values at once
   }
   reset() { this.cur?.dispose(); this.pend?.dispose(); this.cur = this.pend = null; }
 }

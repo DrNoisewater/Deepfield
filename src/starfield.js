@@ -9,6 +9,7 @@ const OUT = '#include <tonemapping_fragment>\n#include <colorspace_fragment>\n';
 const split = v => { const h = Math.fround(v); return [h, v - h]; };
 
 export async function makeStarfield({ THREE, dpr = 1 }) {
+  const namedP = fetch('./data/stars-named.json').then(r => r.json()).catch(() => []); // optional; fetched in parallel with the binary
   const buf = await (await fetch('./data/stars.bin')).arrayBuffer();
   const n = new DataView(buf).getUint32(4, true);
   const f = new Float32Array(buf, 16, n * 4), c8 = new Uint8Array(buf, 16 + n * 16, n * 4);
@@ -58,8 +59,7 @@ export async function makeStarfield({ THREE, dpr = 1 }) {
   points.frustumCulled = false;
   points.renderOrder = -1;
 
-  let named = [];
-  try { named = await (await fetch('./data/stars-named.json')).json(); } catch (e) { /* optional */ }
+  const named = await namedP;
 
   // F: focus position (ly, doubles); D: view distance (ly); cam: camera (position is the eye in render space).
   // H, th (viewport height, tan half-fov) are accepted for API symmetry; size is in pixels already.

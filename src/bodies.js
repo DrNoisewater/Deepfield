@@ -4,7 +4,7 @@
 //   upgradeBody(o, ctx) -> void. o has o.g (THREE.Group, unit sphere = body radius), o.mesh (unit-sphere Mesh), o.id.
 //     ctx = { THREE, renderer, maxAniso, mobile, light }. May replace o.mesh.material, add children to o.g,
 //     and set o.onFrame = (dt, o, ctx2) => {} where ctx2 = { cam, light, D, app_ } (app_ = apparent radius in px).
-// Extras: o.setLiveMap(blobOrUrlOrNull) on Earth (live day map and back); addOccluder(o) to register a body that casts eclipse shadows.
+// Extras: o.setLiveMap(blobOrUrlOrNull) on Earth (live day map and back).
 // Everything is asynchronous and defensive: while maps load, or if anything throws, the procedural planet stays.
 //
 // Shading: one ShaderMaterial per body, lit in WORLD space (light dir from the body to ctx.light, computed in onFrame), with the log depth chunks
@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { loadMapTier, qualityFor, MAPS } from './maps.js';
 import { eqToScene } from './astro.js';
+import { sunNow, earthToday } from './live.js'; // also used by the UI, so it is in the main bundle anyway
 import { uTime } from './shaders.js';
 import { TILE_SRC, TileDetail } from './tiles.js';
 import { TERRAIN_SRC, Terrain } from './terrain.js';
@@ -89,7 +90,7 @@ function potato(id, rkm, geo = new THREE.SphereGeometry(1, 96, 48)) {
   const gm = Math.cbrt(ax[0] * ax[1] * ax[2]), A = ax.map(x => x / gm);
   const waves = []; for (let i = 0; i < 6; i++) { const d = new THREE.Vector3(R() - .5, R() - .5, R() - .5).normalize().multiplyScalar(1.2 + 2.6 * R()); waves.push([d, R() * 6.28, (.4 + .6 * R()) / (1 + i * .5)]); }
   const craters = []; for (let i = 0; i < crN; i++) craters.push([new THREE.Vector3(R() - .5, R() - .5, R() - .5).normalize(), .12 + .3 * R() * R() * 2, .05 + .08 * R()]);
-  const P = geo.attributes.position, v = new THREE.Vector3(), key = new Map();
+  const P = geo.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < P.count; i++) {
     v.fromBufferAttribute(P, i).normalize();
     let r = 1; for (const [d, ph, a] of waves) r += lump * a * Math.sin(d.dot(v) * 2 + ph) * .5;
@@ -140,13 +141,12 @@ const ROT = { mercury: [329.5988, 6.1385108], venus: [160.2, -1.4813688], earth:
   iapetus: [355.2, 4.5379572], phoebe: [178.58, 931.639], titan: [189.64, 22.5769768], triton: [296.53, -61.2572637],
   europa: [36.022, 101.3747235], ganymede: [44.064, 50.3176081], callisto: [259.51, 21.5710715], phobos: [35.06, 1128.844585], deimos: [79.41, 285.161897],
   miranda: [30.7, -254.6906892], ariel: [156.22, -142.8356681], umbriel: [108.05, -86.8688923], titania: [77.74, -41.3514316], oberon: [6.77, -26.7394932] };
-const _nq = new THREE.Vector3(), _nm = new THREE.Vector3();
+const _nm = new THREE.Vector3();
 function spinTo(S, days) {
   const r = ROT[S.o.id]; if (!r || !S.tilt || !(days === days)) return false;
   const p = S.U.uAxis.value, W = (r[0] + r[1] * days) * PI / 180;
-  const a0 = CFG[S.o.id].pole[0] * PI / 180;                                // IAU: W is measured from the node Q at RA a0 + 90 deg (defined even for Earth's pole)
-  _nq.set(...eqToScene(-Math.sin(a0), Math.cos(a0), 0)).normalize(); _nm.crossVectors(p, _nq);
-  _nm.multiplyScalar(Math.sin(W)).addScaledVector(_nq, Math.cos(W));        // prime meridian direction
+  if (!S.nq) { const a0 = CFG[S.o.id].pole[0] * PI / 180; S.nq = new THREE.Vector3(...eqToScene(-Math.sin(a0), Math.cos(a0), 0)).normalize(); } // IAU: W is measured from the node Q at RA a0 + 90 deg (defined even for Earth's pole)
+  _nm.crossVectors(p, S.nq).multiplyScalar(Math.sin(W)).addScaledVector(S.nq, Math.cos(W)); // prime meridian direction
   const q = S.tilt.quaternion; _e0.set(-1, 0, 0).applyQuaternion(q); _e1.set(0, 0, 1).applyQuaternion(q);
   S.o.mesh.rotation.y = Math.atan2(_nm.dot(_e1), _nm.dot(_e0)) - PI;          // u = .5 (lon 0) toward the prime meridian, as in lockMoon
   S.o.spinModel = true; return true;
@@ -154,19 +154,17 @@ function spinTo(S, days) {
 // Live imagery on the globe: Earth = yesterday's full-day true-colour satellite map (GIBS, CORS ok everywhere); Sun = the latest SDO/HMI
 // visible-light image on the Earth-facing side (SDO sends no CORS header, so this only works in the desktop app). Loaded once the body is
 // reasonably big on screen; c2.liveOn follows the 'Today's satellite images' layer toggle.
-let liveMod = null;
+const IN_ELECTRON = typeof navigator !== 'undefined' && /Electron/.test(navigator.userAgent);
 function liveStep(S, dt, c2) {
-  const { o, U, cfg } = S; if (!cfg.live || (cfg.sun && !/Electron/.test(navigator.userAgent))) return;
+  const { o, U, cfg } = S; if (!cfg.live || (cfg.sun && !IN_ELECTRON)) return;
   const on = c2.liveOn !== false;
-  if (on && !S.liveReq && c2.app_ > (cfg.sun ? 40 : 25) && S.mat) {
+  if (on && !S.liveReq && !(performance.now() < S.liveRetry) && c2.app_ > (cfg.sun ? 40 : 25) && S.mat) {
     S.liveReq = true;
-    (liveMod ||= import('./live.js')).then(m => cfg.sun ? m.sunNow('HMIIC', 1024) : m.earthToday({ width: Math.min(8192, S.maxTex || 4096) }))
+    Promise.resolve().then(() => cfg.sun ? sunNow('HMIIC', 1024) : earthToday({ width: Math.min(8192, S.maxTex || 4096) }))
       .then(r => r?.blob && texFrom(r.blob, { aniso: S.aniso, repeat: !cfg.sun }))
       .then(t => { if (t) { S.liveTex = t; U.tLive.value = t; S.liveInfo = true; } })
       .catch(() => { S.liveReq = false; S.liveRetry = performance.now() + 6e5; }); // retry in 10 min
   }
-  if (S.liveRetry && performance.now() > S.liveRetry) S.liveRetry = 0;
-  else if (S.liveRetry) S.liveReq = true;
   const tgt = on && S.liveTex ? 1 : 0; U.uLive.value += (tgt - U.uLive.value) * Math.min(1, dt * 2);
   if (U.uLive.value < .002) U.uLive.value = 0;
   if (S.cloud) S.cloud.visible = U.uLive.value < .98; // today's image already has the real clouds
@@ -174,7 +172,6 @@ function liveStep(S, dt, c2) {
 }
 const poleVec = id => { const [a, d] = CFG[id].pole.map(x => x * PI / 180); return new THREE.Vector3(...eqToScene(Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d))).normalize(); };
 const reg = new Map(); // upgraded bodies, for eclipse shadows
-export const addOccluder = o => { if (o?.id) reg.set(o.id, o); };
 
 /* ---------- shaders ---------- */
 const SURF_V = LOGV + `varying vec2 vUv; varying vec3 vNo, vNw; varying mat3 vR;
@@ -450,9 +447,9 @@ const upQ = []; let upBusy = false;
 function pumpUploads() {
   if (upBusy) return; upBusy = true;
   // one upload per animation frame; if frames stop (hidden tab, or the XR session owns the loop) a timer drains the queue instead
-  const step = () => { clearTimeout(tm); const j = upQ.shift(); if (j) { try { j.ren?.initTexture?.(j.t); } catch { /* uploads at first use */ } j.res(); }
-    if (upQ.length) { requestAnimationFrame(step); tm = setTimeout(step, 250); } else upBusy = false; };
-  let tm = 0; requestAnimationFrame(step); tm = setTimeout(step, 250);
+  const step = () => { clearTimeout(tm); cancelAnimationFrame(raf); const j = upQ.shift(); if (j) { try { j.ren?.initTexture?.(j.t); } catch { /* uploads at first use */ } j.res(); }
+    if (upQ.length) { raf = requestAnimationFrame(step); tm = setTimeout(step, 250); } else upBusy = false; };
+  let tm = 0, raf = requestAnimationFrame(step); tm = setTimeout(step, 250);
 }
 const uploadSlot = (ren, t) => new Promise(res => { if (!ren) return res(); upQ.push({ ren, t, res }); pumpUploads(); });
 let upRen = null; // set by upgradeBody (any body's renderer: there is one)
@@ -500,10 +497,10 @@ const states = new WeakMap();
 export function upgradeBody(o, ctx) {
   try {
     const cfg = CFG[o?.id];
-    if (!cfg && o?.mesh) { o.realMap = false; reshape(o); return; }
+    if (!cfg && o?.mesh) { o.realMap = false; o.wake = () => reshape(o); return; }
     if (!cfg || !o.mesh || states.has(o)) return;
     const S = { o, ctx, cfg, U: sharedUniforms(cfg, o.id), tex: {}, hd: {}, drift: 0, phased: false, mats: [] };
-    states.set(o, S); reg.set(o.id, o); reshape(o); // small bodies with real maps (Vesta, Phoebe) keep their real/irregular shape
+    states.set(o, S); reg.set(o.id, o);
     upRen ||= ctx.renderer || null;
     S.maxTex = ctx.renderer?.capabilities?.maxTextureSize || 4096;
     S.q = qualityFor(S.maxTex, 8192);
@@ -514,7 +511,9 @@ export function upgradeBody(o, ctx) {
     }
     o.onFrame = (dt, oo, c2) => { try { frame(S, dt, c2); } catch (e) { if (!S.warned) { S.warned = 1; console.warn('body frame', o.id, e); } } };
     if (cfg.atmo) addAtmosphere(S);
-    if (!cfg.keep) loadSurface(S).catch(e => console.warn('upgradeBody', o.id, e));
+    // maps (several MB and GPU textures per body) and irregular shapes wait until the body first shows on screen: main.js calls o.wake once.
+    // Small bodies with real maps (Vesta, Phoebe) keep their real/irregular shape.
+    o.wake = () => { reshape(o); if (!cfg.keep) loadSurface(S).catch(e => console.warn('upgradeBody', o.id, e)); };
   } catch (e) { console.warn('upgradeBody failed, keeping procedural planet', e); }
 }
 
@@ -542,7 +541,7 @@ async function loadSurface(S) {
   }
   const names = ['color']; for (const k of ['night', 'clouds', 'normal', 'spec']) if (cfg[k]) names.push(k);
   const got = await Promise.all(names.map(async n => [n, await loadMapTier(id, n, 2048)]));
-  const blobs = Object.fromEntries(got); if (!blobs.color) return; // no colour map: stay procedural
+  const blobs = Object.fromEntries(got); if (!blobs.color) { o.realMap = false; o.hd = 0; return; } // no colour map: main.js builds the procedural one
   const defs = {};
   for (const n of names) {
     if (!blobs[n]) continue;

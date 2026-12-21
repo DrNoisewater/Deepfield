@@ -1,10 +1,9 @@
 // All confirmed exoplanets (NASA Exoplanet Archive, table pscomppars) as on-demand scene objects.
 import { AU, KM } from './util.js';
 import { radec, plane, bb, hexOf } from './astro.js';
+import { STYLE, starSpots } from './stellar.js';
 
 const RSUN = 696000 * KM, REARTH = 6371 * KM, LY_PC = 3.26156;
-const ARCHIVE = 'https://exoplanetarchive.ipac.caltech.edu/TAP/sync';
-const CACHE_KEY = 'deepfield.exoplanets.v1';
 const n0 = v => v.toLocaleString('en-US', { maximumSignificantDigits: 3 });
 const per = d => d < 2 ? (d * 24).toFixed(1) + ' hours' : d < 700 ? d.toFixed(1) + ' days' : (d / 365.25).toFixed(1) + ' years';
 const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -12,13 +11,15 @@ const slug = s => String(s).replace(/\s+/g, '_');
 const hash = s => { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; };
 
 // Hosts already modelled in stellar.js: normalised archive hostname -> existing star id.
-const KNOWN = { proximacen: 'proxima', trappist1: 'trappist', '55cnc': '55cnc', '51peg': '51peg', epseri: 'epseri', betapic: 'betapic', toi700: 'toi700', hr8799: 'hr8799', hd209458: 'hd209458', kepler186: 'kepler186', kepler452: 'kepler452' };
+const KNOWN = { proximacen: 'proxima', trappist1: 'trappist', '55cnc': '55cnc', '51peg': '51peg', epseri: 'epseri', betpic: 'betapic', toi700: 'toi700', hr8799: 'hr8799', hd209458: 'hd209458', kepler186: 'kepler186', kepler452: 'kepler452' };
 
-const SYS_COLS = ['hostname', 'ra', 'dec', 'sy_dist', 'sy_snum', 'sy_pnum', 'st_teff', 'st_rad', 'st_mass', 'st_spectype', 'st_age', 'sy_vmag'];
-const PL_COLS = ['pl_name', 'pl_orbper', 'pl_orbsmax', 'pl_orbeccen', 'pl_orbincl', 'pl_rade', 'pl_bmasse', 'pl_eqt', 'disc_year', 'discoverymethod', 'disc_facility'];
+const SYS_COLS = ['hostname', 'ra', 'dec', 'sy_dist', 'sy_snum', 'sy_pnum', 'st_teff', 'st_rad', 'st_mass', 'st_spectype', 'st_age'];
+const PL_COLS = ['pl_name', 'pl_orbper', 'pl_orbsmax', 'pl_rade', 'pl_bmasse', 'pl_eqt', 'disc_year', 'discoverymethod', 'disc_facility'];
 
 function build(data) {
-  const systems = [];
+  const systems = [], spots = starSpots(); // hosts within 2 ly of a stellar.js star are that star (same system under another name)
+  const near = p => { let b = 2, id = null; for (const o of spots) { const d = Math.hypot(p[0] - o.pos[0], p[1] - o.pos[1], p[2] - o.pos[2]); if (d < b) { b = d; id = o.id; } } return id; }; // nearest wins
+  const own = new Set(spots.filter(o => o.own).map(o => o.id));
   for (const { h, p } of data.systems) {
     const s = {};
     SYS_COLS.forEach((k, i) => s[k] = h[i]);
@@ -26,7 +27,8 @@ function build(data) {
     s.name = s.hostname;
     s.dist = s.sy_dist * LY_PC;
     s.pos = radec(s.ra, s.dec, s.dist); // ra already in hours
-    s.known = KNOWN[norm(s.hostname)] || null; // set: already modelled in stellar.js (use that id as the parent)
+    s.known = KNOWN[norm(s.hostname)] || near(s.pos); // set: the star is already modelled in stellar.js (use that id as the parent)
+    s.own = !!s.known && own.has(s.known);             // ...and so are its planets: nothing to add
     s.id = 'x:' + slug(s.hostname);
     systems.push(s);
   }
@@ -43,62 +45,23 @@ function build(data) {
   return { systems, search, date: data.date };
 }
 
-// Convert live TAP rows (array of objects) to the same compact format as the JSON file.
-function fromLive(rows) {
-  const m = new Map();
-  for (const r of rows) {
-    let s = m.get(r.hostname);
-    if (!s) m.set(r.hostname, s = { h: SYS_COLS.map(k => r[k] ?? null), p: [] });
-    s.p.push(PL_COLS.map(k => r[k] ?? null));
-  }
-  const systems = [...m.values()].filter(s => s.h[1] != null && s.h[2] != null && s.h[3] != null);
-  for (const s of systems) s.h[1] /= 15; // degrees -> hours
-  return { date: new Date().toISOString().slice(0, 10), systems };
-}
-
-export async function loadExoplanets({ live = false } = {}) {
-  let data = null;
-  try { data = JSON.parse(localStorage.getItem(CACHE_KEY)); } catch { /* none */ }
-  if (live && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
-    const fresh = data && Date.now() - Date.parse(data.date) < 7 * 864e5;
-    if (!fresh) {
-      try {
-        // The archive sends no CORS headers: this only works where the host is allowed (Electron with header rewriting).
-        const q = `select ${[...SYS_COLS.slice(0, 1), 'ra', 'dec', ...SYS_COLS.slice(3), ...PL_COLS].filter((k, i, a) => a.indexOf(k) === i).join(',')} from pscomppars`;
-        const rows = await (await fetch(`${ARCHIVE}?query=${encodeURIComponent(q)}&format=json`)).json();
-        if (Array.isArray(rows) && rows.length > 4000) {
-          data = fromLive(rows);
-          try { localStorage.setItem(CACHE_KEY, JSON.stringify(data)); } catch { /* quota */ }
-        }
-      } catch { /* blocked by CORS or offline: use bundled data */ }
-    }
-  }
-  if (!data || data.sysCols) {
-    if (!data || !data.systems?.length || data.sysCols) data = await (await fetch('./data/exoplanets.json')).json();
-  }
-  return build(data);
-}
+export async function loadExoplanets() { return build(await (await fetch('./data/exoplanets.json')).json()); }
 
 const rFromMass = m => m < 2.04 ? .97 * Math.pow(m, .28) : m < 131 ? .7 * Math.pow(m, .589) : 11 + (m - 131) * .0006;
 function style(re, eqt) {
-  if (re > 6) return eqt > 1000 ? 'hot' : 'gas';
   if (re > 3) return eqt > 1000 ? 'hot' : 'gas';
   if (re > 1.6) return eqt && eqt < 260 ? 'ice' : 'ocean';
   return eqt > 1000 ? 'lava' : eqt && eqt < 200 ? 'ice' : eqt > 230 && eqt < 320 ? 'ocean' : 'rock';
 }
-const STYLE = {
-  rock: s => [s, 'rock', [172, 124, 92], [88, 60, 46]], ocean: s => [s, 'earth', [30, 80, 150], [20, 60, 120]],
-  ice: s => [s, 'rock', [222, 232, 242], [150, 170, 196]], gas: s => [s, 'bands', [214, 182, 140], [140, 100, 72]],
-  hot: s => [s, 'bands', [150, 72, 44], [48, 22, 20]], lava: s => [s, 'rock', [255, 120, 40], [56, 18, 10]],
-};
 const TYPE = { hot: 'hot Jupiter', gas: 'gas giant', lava: 'lava world', ocean: 'possible water world', ice: 'icy world', rock: 'rocky world' };
 
-// Object specs (same shape as makeStellar()) for a host star and its planets. [] for systems stellar.js already models.
+// Object specs (same shape as makeStellar()) for a host star and its planets. [] for systems stellar.js already models; only the
+// planets (orbiting the existing star) when stellar.js has the star but not its planets (e.g. tau Ceti, GJ 876, Barnard's star).
 export function systemObjects(sys) {
-  if (sys.known) return [];
+  if (sys.own) return [];
   const T = sys.st_teff || 5000, mass = sys.st_mass || 1;
   const rs = sys.st_rad || Math.pow(mass, .8);
-  const d = sys.dist, hid = sys.id, pl = plane(hash(sys.name) % 997, .35);
+  const d = sys.dist, hid = sys.known || sys.id, pl = plane(hash(sys.name) % 997, .35);
   const out = [];
   let sysA = 0;
   const pls = [];
@@ -124,7 +87,7 @@ export function systemObjects(sys) {
     exo: true,
   };
   star.s = Math.max(star.r * 8, star.sys * 3);
-  out.push(star);
+  if (!sys.known) out.push(star);
   for (const { p, a, Pd, re } of pls) {
     const st = style(re, p.pl_eqt), id = 'x:' + slug(p.pl_name);
     out.push({
@@ -140,10 +103,5 @@ export function systemObjects(sys) {
   return out;
 }
 
-// Positions (scene units) and colours (0-1 rgb) of every host star not already modelled.
-export function hostPoints(systems) {
-  const list = systems.filter(s => !s.known);
-  const pos = new Float32Array(list.length * 3), col = new Float32Array(list.length * 3);
-  list.forEach((s, i) => { pos.set(s.pos, i * 3); col.set(bb(s.st_teff || 5000), i * 3); });
-  return { pos, col, systems: list };
-}
+// Host stars not already modelled in stellar.js.
+export const hostPoints = systems => ({ systems: systems.filter(s => !s.known) });

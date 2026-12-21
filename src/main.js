@@ -59,7 +59,7 @@ let worker = null; const pend = new Map();
 function runLocal(r) { setTimeout(() => { const d = r.job === 'planet' ? planetPixels(r.spec, r.w) : r.job === 'clouds' ? cloudsPixels(r.w) : nebPixels(r.spec, r.w); r.cb(TX.toCanvas(d, r.w, r.job === 'neb' ? r.w : r.w / 2)); }, 0); }
 try {
   worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-  worker.onmessage = e => { const r = e.data, p = pend.get(r.key); pend.delete(r.key); if (p) p.cb(TX.toCanvas(r.d, r.w, r.h)); };
+  worker.onmessage = e => { const r = e.data, p = pend.get(r.key); pend.delete(r.key); if (r.err) { console.warn('texture job failed', r.key, r.err); return; } if (p) p.cb(TX.toCanvas(r.d, r.w, r.h)); };
   worker.onerror = () => { worker = null; for (const p of pend.values()) runLocal(p); pend.clear(); };
 } catch { worker = null; }
 function job(key, kind, spec, w, cb) { const r = { job: kind, spec, w, cb }; if (worker) { pend.set(key, r); worker.postMessage({ key, job: kind, spec, w }); } else runLocal(r); }
@@ -119,7 +119,8 @@ function buildObj(o) {
   o.g = new THREE.Group(); o.fx = new THREE.Group(); scene.add(o.g, o.fx); o.unit = o.r;
   let gc = o.col || '#ffffff', fs = .028, gt = glowT;
   if (o.tex) {
-    o.cv = TX.planetQuick(o);
+    o.quickLater = Bodies.hasRealMap(o.id); // a real map replaces it: build the rough procedural stand-in only once the body is seen (wake())
+    o.cv = o.quickLater ? TX.cv(4, 2, x => { const [, , a, b] = o.tex; x.fillStyle = `rgb(${(a[0] + b[0]) / 2},${(a[1] + b[1]) / 2},${(a[2] + b[2]) / 2})`; x.fillRect(0, 0, 4, 2); }) : TX.planetQuick(o);
     const mt = TX.tex(o.cv);
     o.mesh = add(new THREE.Mesh(sph, new THREE.MeshStandardMaterial({ map: mt, roughness: o.id === 'earth' ? .7 : .92, metalness: 0, ...(o.glowy ? { emissive: 0xffffff, emissiveMap: mt, emissiveIntensity: .7 } : {}) })), o.g);
     o.mesh.rotation.z = .35; fs = .009; gc = '#cfe6ff'; gt = dotT; o.mesh.scale.setScalar(1.0003); // circumscribe the facets so low flights never dip under the mesh
@@ -182,6 +183,12 @@ function buildObj(o) {
   // visual radius: skip drawing bodies smaller than a pixel (the glow sprite stands in for them)
   if (o.tex || o.kind === 'star' || o.kind === 'sun' || o.kind === 'pulsar' || o.kind === 'craft' || o.kind === 'bh') o.vr = o.disk ? o.disk[1] * AU_ : o.kind === 'craft' ? o.r * 2 : o.kind === 'pulsar' ? o.r * 70 : o.kind === 'bh' ? o.r : o.ring ? o.r * 2.3 : o.r * (o.tex ? 1.05 : 20);
   o.rel = new Float64Array(3); o.rl = new Float64Array(3); o.rp = [0, 0, 0]; o.root = o; o.par = null;
+}
+// first time a body is on screen (~0.02 px): its rough stand-in texture, then bodies.js's real maps and irregular shape
+function wake(o) {
+  const w = o.wake; o.wake = null;
+  if (o.quickLater) { o.quickLater = false; const m = o.mesh?.material; if (m?.isMeshStandardMaterial) { o.cv = TX.planetQuick(o); const t = TX.tex(o.cv); m.map.dispose(); m.map = t; if (o.glowy) m.emissiveMap = t; m.needsUpdate = true; } }
+  w?.();
 }
 /* Add objects (catalogue specs or on-demand ones) to the scene: defaults, meshes, orbit line, label, id index. */
 function addObjects(list) {
@@ -435,7 +442,7 @@ $('#fly').onclick = e => { setFly(!free); e.currentTarget.blur(); }; // drop foc
 const FLYKEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyC', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
 addEventListener('keydown', e => {
   const t = e.target, typing = t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || (t.tagName === 'INPUT' && !/^(checkbox|radio|button)$/.test(t.type));
-  if (typing || e.ctrlKey || e.metaKey || e.altKey || !$('#apodv').hidden) return; // not while typing or while the APOD dialog is open
+  if (typing || e.ctrlKey || e.metaKey || e.altKey || !$('#apodv').hidden || !$('#vw').hidden) return; // not while typing or while a dialog (APOD, full-size image) is open
   if (t.tagName === 'BUTTON' && (e.code === 'Space' || e.code === 'Enter')) return; // let buttons handle their own activation
   if (e.code === 'KeyF' && !e.repeat) { setFly(!free); return; }
   if (free) {
@@ -518,9 +525,9 @@ app.view = ({ yaw: y = yaw, pitch: p = pitch, alt, head: h = head, lat, lon } = 
   }
   if (alt != null && solidR()) logD = tLogD = Math.log10(solidR() * (1 + alt));
 };
-app.cam = cam; window.deepfield = app;
+app.cam = cam; app.isFree = () => free; window.deepfield = app;
 /* ---------- starfield, exoplanet host stars, sky (loaded after the first frame) ---------- */
-const sysCache = new Map(), sysByObj = new Map();
+const sysCache = new Map(), exoOf = new Map(); let exoSeen = null; // exoOf: catalogue star id -> archive system whose planets it lacks
 function ensureSystem(sys) {
   let l = sysCache.get(sys.id);
   if (l) { sysCache.delete(sys.id); sysCache.set(sys.id, l); return l; }
@@ -586,8 +593,9 @@ async function loadLayers() {
     hosts = makeHosts({ THREE, dpr }, hostSys); scene.add(hosts.points);
   } else console.warn('Exoplanets unavailable', exR.reason);
   UI.setSources({ named: sf ? sf.named : [], exo, hostSys });
+  if (exo) for (const s of exo.systems) if (s.known && !s.own) exoOf.set(s.known, s);
 }
-try { sky = makeSky({ THREE }); if (sky) scene.add(sky.mesh); } catch (e) { console.warn('Sky unavailable', e); sky = null; }
+try { sky = makeSky({ THREE, renderer: ren, mobile: false }); if (sky) scene.add(sky.mesh); } catch (e) { console.warn('Sky unavailable', e); sky = null; }
 
 /* ---------- post-processing (loaded after the first frame) ---------- */
 let comp = null, grade = null;
@@ -627,15 +635,22 @@ const TH0 = Math.tan(55 * P / 360); let th = TH0;
 const v = new THREE.Vector3(), fwd = new THREE.Vector3(), _v = new THREE.Vector3(), _down = new THREE.Vector3(0, -1, 0);
 const ctx2 = { cam, light, D: 1, app_: 0 };
 let lightH = null, lightK = 1; const lightFrom = new THREE.Vector3();
-const perf = { t: 0, n: 0, since: performance.now() };
+const perf = { t: 0, n: 0, since: performance.now(), good: 0, lastUp: -1e9, noUp: false }; let orbT = NaN;
 function frame(now) {
   const raw = (now - last) / 1000, dt = Math.min(.05, raw); last = now;
-  if (!xrS.on && raw < .5 && now - perf.since > 6000) { // after loading settles: if the last 2 s averaged under 30 fps, drop resolution a step
-    perf.t += raw; perf.n++;
-    if (perf.t > 2) { if (perf.n / perf.t < 30 && rs > .6) { rs = Math.max(.6, rs - .25); size(); perf.since = now; } perf.t = perf.n = 0; }
+  if (!xrS.on && raw < .5 && now - perf.since > 6000) { // after loading settles, judge each 2 s: under 30 fps drops the resolution a step,
+    perf.t += raw; perf.n++;                              // 10 s in a row over 55 fps raises it a step again (a raise that fails within 30 s is not retried)
+    if (perf.t > 2) {
+      const fps = perf.n / perf.t;
+      if (fps < 30 && rs > .6) { if (now - perf.lastUp < 3e4) perf.noUp = true; rs = Math.max(.6, rs - .25); size(); perf.since = now; perf.good = 0; }
+      else if (fps > 55 && rs < dpr && !perf.noUp) { if ((perf.good += perf.t) > 10) { rs = Math.min(dpr, rs + .25); size(); perf.since = perf.lastUp = now; perf.good = 0; } }
+      else perf.good = 0;
+      perf.t = perf.n = 0;
+    }
   } idle += dt; uTime.value = now / 1000;
-  sim.t += SPEEDS[sim.speed][0] * dt; updateOrbits(objs, byId, sim.t);
+  sim.t += SPEEDS[sim.speed][0] * dt; if (sim.t !== orbT) { orbT = sim.t; updateOrbits(objs, byId, sim.t); } // nothing moves while paused
   if (xrS.on) { applyXR(dt); H = xrS.st.H; th = xrS.st.th; }
+  { const fo = app.sel || focus; if (fo !== exoSeen) { exoSeen = fo; const s = fo && exoOf.get(fo.id); if (s) ensureSystem(s); } }
   if (free) {
     stepFree(dt); tLogD = cl(Math.log10(Math.max(lastDn, 1e-17) * 3), -16.5, 11.3); logD += (tLogD - logD) * Math.min(1, dt * 5);
   } else if (fly) stepFly(dt);
@@ -686,6 +701,7 @@ function frame(now) {
     const ex = x - cam.position.x, ey = y - cam.position.y, ez = z - cam.position.z, de_ = Math.max(Math.sqrt(ex * ex + ey * ey + ez * ez), 1e-12);
     const app_ = (o.r / D) / de_ / th * H / 2; o.app = app_;
     const lay = layers[o.layer] !== false; o.g.visible = lay && (!o.vr || o.vr / D / de_ / th * H > .4); o.fx.visible = lay; if (!lay) continue;
+    if (o.wake && app_ > .02) wake(o);
     if (free && o.kind !== 'region') { // nearest surface for speed, anchoring and collisions
       const d = Math.sqrt(rx * rx + ry * ry + rz * rz), sf_ = SOLID[o.kind];
       const de = sf_ ? d - (o.r * sf_ + 3.2e-16) : o.kind === 'galaxy' ? Math.max(d - o.r, 5) : Math.max(d - o.r, o.r * .05);
@@ -767,7 +783,7 @@ function frame(now) {
   if (grade) grade.uniforms.uTime.value = now / 1000;
   if (comp && !xrS.on) comp.render(); else ren.render(scene, cam); // no bloom/grade in a headset
 }
-$('#load').classList.add('gone');
+{ const l = $('#load'); l.classList.add('gone'); setTimeout(() => l.remove(), 1200); } // faded out by CSS (.8 s), then removed
 ren.setAnimationLoop(frame);
 setTimeout(addPost, 300);
 setTimeout(loadLayers, 50);

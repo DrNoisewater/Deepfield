@@ -18,14 +18,14 @@ export function radec(raH, decD, d) {
 }
 const eps = 23.4393 * P / 180, ce = Math.cos(eps), se = Math.sin(eps);
 export const eclToScene = (x, y, z) => eqToScene(x, y * ce - z * se, y * se + z * ce);
-export const EX = eclToScene(1, 0, 0), EY = eclToScene(0, 1, 0), EZ = eclToScene(0, 0, 1);
+export const EX = eclToScene(1, 0, 0), EY = eclToScene(0, 1, 0);
 
 export const J2000 = Date.UTC(2000, 0, 1, 12);
 export const daysNow = () => (Date.now() - J2000) / 864e5;
 
 // el = {a AU, e, i, L mean longitude, w longitude of perihelion, O ascending node} (deg, at J2000)
 export function kepler(el, t) {
-  const d = P / 180, Pd = 365.25 * Math.pow(el.a, 1.5);
+  const d = P / 180, Pd = el.Pd || (el.Pd = 365.25 * Math.pow(el.a, 1.5)); // period cached on the element
   let M = ((el.L - el.w + 360 * t / Pd) % 360) * d;
   M -= 2 * P * Math.round(M / (2 * P)); // -pi..pi
   // Newton from pi for very elongated orbits (from M + e sin M it overshoots near perihelion when e > ~0.8 and lands on wrong points)
@@ -39,7 +39,6 @@ export function kepler(el, t) {
     (sw * si) * xp + (cw * si) * yp,
   ];
 }
-export const periodDays = a => 365.25 * Math.pow(a, 1.5);
 
 // Black-body colour (0-1 rgb) for a temperature in kelvin.
 export function bb(T) {

@@ -4,6 +4,7 @@ import { AU, KM, rnd, gs } from './util.js';
 import { EX, EY, eclToScene, radec, kepler, plane } from './astro.js';
 
 const yr = d => d / 365.25;
+const hashId = s => { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; }; // spreads moon start phases (equal-length names must not line up)
 // Elements from the date of a perihelion passage (decimal year): w = longitude of perihelion, L is back-propagated to J2000.
 const elP = (a, e, i, w, O, tp) => ({ a, e, i, w, O, L: (((w + 360 * (2000 - tp) / Math.pow(a, 1.5)) % 360) + 360) % 360 });
 const per = d => d < 2 ? (d * 24).toFixed(1) + ' hours' : d < 600 ? d.toFixed(1) + ' days' : yr(d).toFixed(yr(d) < 10 ? 1 : 0) + ' years';
@@ -92,7 +93,7 @@ export function makeSolar() {
   for (const [id, name, parent, akm, Pd, rkm, tex, txt, x = {}] of MOONS) {
     out.push(L(id, name, 'moon', [0, 0, 0], rkm * KM, {
       tex, txt, type: `Moon of ${parent[0].toUpperCase() + parent.slice(1)}`, q: x.q || `${name} moon`, sc: x.sc, atmo: x.atmo,
-      orb: { type: 'circ', parent, a: akm * KM, P: Pd, phase: (id.length * 1.7) % 6.28, ex: EX, ey: EY }, vmax: akm * KM * 400,
+      orb: { type: 'circ', parent, a: akm * KM, P: Pd, phase: (hashId(id) % 628) / 100, ex: EX, ey: EY }, vmax: akm * KM * 400,
       facts: [['Orbital period', per(Math.abs(Pd)) + (Pd < 0 ? ' (retrograde)' : '')], ['Diameter', `${(rkm * 2).toLocaleString('en-US')} km`]],
     }));
   }
@@ -163,7 +164,7 @@ export function belts() {
 export function updateOrbits(list, byId, t) {
   for (const o of list) {
     const b = o.orb; if (!b) continue; const p = o.pos;
-    if (b.type === 'kep') { const v = eclToScene(...kepler(b.el, t)); p[0] = v[0] * AU; p[1] = v[1] * AU; p[2] = v[2] * AU; }
+    if (b.type === 'kep') { const k = kepler(b.el, t), v = eclToScene(k[0], k[1], k[2]); p[0] = v[0] * AU; p[1] = v[1] * AU; p[2] = v[2] * AU; }
     else if (b.type === 'circ') {
       const c = byId(b.parent).pos, th = b.phase + 6.283185307 * t / b.P, cs = Math.cos(th) * b.a, sn = Math.sin(th) * b.a;
       for (let k = 0; k < 3; k++) p[k] = c[k] + cs * b.ex[k] + sn * b.ey[k];

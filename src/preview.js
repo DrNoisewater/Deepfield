@@ -5,7 +5,7 @@ import { bb } from './astro.js';
 
 const ATMO = { earth: [90, 166, 255], venus: [255, 217, 160], mars: [255, 154, 112], neptune: [127, 198, 255], uranus: [168, 240, 255], titan: [255, 180, 90], jupiter: [255, 230, 200], saturn: [255, 230, 190] };
 const RING = { saturn: [1.15, 2.41], uranus: [1.6, 2.0] };
-const imgs = new Map(), pix = new WeakMap();
+const imgs = new Map(), pix = new WeakMap(), MAXIMGS = 10;
 
 // pixels of an image/canvas, downscaled to at most 2048 wide, cached
 function pixels(src) {
@@ -18,6 +18,8 @@ function pixels(src) {
 function layer(id, name, onReady) {
   const url = MAPS[id]?.[name]?.[2048]; if (!url || !url.startsWith('./')) return null;
   let e = imgs.get(url);
+  if (e) { imgs.delete(url); imgs.set(url, e); } // LRU: most recently used last
+  else { if (imgs.size >= MAXIMGS) for (const [k, v] of imgs) { if (v.ok) { imgs.delete(k); break; } } /* evict the oldest loaded map (its pixel cache goes with it) */ }
   if (!e) { e = { img: new Image(), ok: false, cbs: [] }; imgs.set(url, e); e.img.onload = () => { e.ok = true; e.cbs.splice(0).forEach(f => f()); }; e.img.onerror = () => { imgs.delete(url); }; /* failed: forget it, so the next draw tries again */ e.img.src = url; }
   if (e.ok) return e.img;
   if (!e.bad && onReady && !e.cbs.includes(onReady)) e.cbs.push(onReady);
@@ -33,6 +35,7 @@ function samp(p, u, v, out) {
 }
 const sRGB = c => c <= 0 ? 0 : c >= 1 ? 255 : 255 * (c < .0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - .055);
 const lin = v => { v /= 255; return v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); };
+const tm = (v, A) => { v /= A; return sRGB(v / (1 + v * .15)); };
 const LUT = new Float32Array(256).map((_, i) => lin(i));
 
 // draws the globe centred in a w x h context; returns false if there is nothing to draw
@@ -88,8 +91,7 @@ export function drawGlobe(x, o, w, h, onReady) {
     if (front) { R = R * (1 - ringA) + cr[0] * ringA; G = G * (1 - ringA) + cr[1] * ringA; B = B * (1 - ringA) + cr[2] * ringA; A = A + (1 - A) * ringA; }
     if (A <= 0) continue;
     // values are light premultiplied by coverage; un-premultiply, tone-map softly, back to sRGB
-    const tm = v => { v /= A; return sRGB(v / (1 + v * .15)); };
-    D[k] = tm(R); D[k + 1] = tm(G); D[k + 2] = tm(B); D[k + 3] = A * 255;
+    D[k] = tm(R, A); D[k + 1] = tm(G, A); D[k + 2] = tm(B, A); D[k + 3] = A * 255;
   }
   const t = document.createElement('canvas'); t.width = W; t.height = H; t.getContext('2d').putImageData(img, 0, 0);
   if (sun) { x.globalCompositeOperation = 'lighter'; const g = x.createRadialGradient(cx, cy, r * .9, cx, cy, r * 1.9); g.addColorStop(0, 'rgba(255,190,90,.55)'); g.addColorStop(.35, 'rgba(255,140,40,.18)'); g.addColorStop(1, 'rgba(255,120,30,0)'); x.fillStyle = g; x.fillRect(0, 0, w, h); }
@@ -130,7 +132,7 @@ function bhImage(x, S, inc) { // port of the in-scene bhMat look (Doppler-beamed
 //   star/sun (no map): limb-darkened disc coloured from o.T (K) or o.col, corona + glare; bh: shadow, photon ring, tilted Doppler disc (o.inc);
 //   pulsar: small hot disc with twin beams; nebula/cluster/galaxy/deep: o.discCanvas (tilted by o.inc for galaxies) or o.cv, fitted with its aspect,
 //   edge-faded to a soft round shape and toned down so it is not clipped white.
-export function drawCard(x, o, w, h, onReady) {
+export function drawCard(x, o, w, h) {
   const k = o.kind, cx = w / 2, cy = h / 2, prev = x.globalCompositeOperation; let ok = true;
   const c = (o.T ? bb(o.T).map(v => v * 255) : hex2rgb(o.col)) || [255, 220, 170];
   x.save(); x.globalCompositeOperation = 'lighter';
